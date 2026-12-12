@@ -79,13 +79,14 @@ static void capsule(Surf*s,float x0,float y0,float x1,float y1,float rad,u32 c,i
 /* ---------- fonts: glyphs rasterized by the X server (1987 misc-fixed) ---------- */
 typedef struct { int w,h,ok; u8 bm[96][24][16]; } BFont;
 static BFont fsm, fmd, fbg;
-static void text(Surf*s,BFont*f,int x,int y,const char*str,u32 c,int sc){
+static BFont*tfont(BFont*f){ return (f==&fsm && set_bigtext)?&fmd:f; } /* LARGE TEXT setting */
+static void text(Surf*s,BFont*f,int x,int y,const char*str,u32 c,int sc){ f=tfont(f);
   for(;*str;str++){ int ch=(unsigned char)*str; if(ch<32||ch>126) ch='?'; ch-=32;
     for(int gy=0;gy<f->h;gy++) for(int gx=0;gx<f->w;gx++) if(f->bm[ch][gy][gx]){
       if(sc==1) pset(s,x+gx,y+gy,c); else fill_rect(s,x+gx*sc,y+gy*sc,sc,sc,c); }
     x+=f->w*sc; }
 }
-static int text_w(BFont*f,const char*s,int sc){ return (int)strlen(s)*f->w*sc; }
+static int text_w(BFont*f,const char*s,int sc){ f=tfont(f); return (int)strlen(s)*f->w*sc; }
 static void text_o(Surf*s,BFont*f,int x,int y,const char*str,u32 c,u32 oc,int sc){
   static const int o[8][2]={{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{1,1},{-1,1},{1,-1}};
   for(int i=0;i<8;i++) text(s,f,x+o[i][0],y+o[i][1],str,oc,sc);
@@ -172,6 +173,6 @@ static void post_fx(float t,float hurt,float lowhp,float heat,float slowmo,float
     if(hr){ r+=hr*(255-r)>>8; gg-=hr*gg>>9; b-=hr*b>>9; }
     if(rg){ r+=rg; gg-=rg>>1; }
     int v=vig[i]; r=r*v>>8; gg=gg*v>>8; b=b*v>>8;
-    grain_s=grain_s*1664525u+1013904223u; int n=(int)((grain_s>>24)&15)-8; r+=n; gg+=n; b+=n;
+    grain_s=grain_s*1664525u+1013904223u; int n=((int)((grain_s>>24)&15)-8)*set_grain/5; r+=n; gg+=n; b+=n;
     scr_px[i]=rgbc(r,gg,b); }
 }

@@ -115,7 +115,7 @@ static void part_draw(Surf*s,float ox,float oy,int pass){
       case PT_SPARK: aline(s,x,y,x-p->vx*0.03f,y-p->vy*0.03f,p->col,(int)(255*k)); break;
       case PT_FIRE: { u32 c=k>0.6f?0xFFE080:(k>0.3f?0xFF8020:0xC02008); glow(s,x,y,p->size*2.2f,c,0.9f*k+0.2f); pset(s,(int)x,(int)y,0xFFFFC0); emask[clampi((int)y,0,SH-1)*SW+clampi((int)x,0,SW-1)]=1; break; }
       case PT_EMBER: padd(s,(int)x,(int)y,p->col,(int)(255*k)); break;
-      case PT_FLASH: glow(s,x,y,p->size,p->col,1.6f*k); break;
+      case PT_FLASH: glow(s,x,y,p->size,p->col,1.6f*k*set_flash/10.f); break;
       case PT_SOUL: glow(s,x,y,4,0x60FF80,1.2f*k); break;
       case PT_RING: ring(s,x,y,p->size*(1-k)+2,2.5f,p->col,(int)(255*k),1); break;
       case PT_RAIN: aline(s,x,y,x-p->vx*0.02f,y-p->vy*0.02f,0x8090A0,90); break;
@@ -157,6 +157,8 @@ static void damage_prop(Prop*p,float dmg,float dx,float dy){
     case PP_SOFA: p->alive=0; spawn_debris(x,y,25,0x4A3A22); spawn_debris(x,y,10,0xE0E0D0); break;
     case PP_TOXBARREL: p->alive=0; explosion(x,y,44,60,2); for(int k=0;k<4;k++) add_hazard(HZ_ACID,x+frange(-18,18),y+frange(-18,18),14,6,8,2); decal_blood(x,y,22,B_GREEN,60); break;
     case PP_HAYBALE: p->alive=0; spawn_debris(x,y,30,0xC0A050); add_hazard(HZ_FIRE,x,y,14,3,6,2); break;
+    case PP_LAMP: p->hp=99999; p->var=-1; spawn_sparks(x,y,0,0,8,0xFFF0C0); spawn_debris(x,y,5,0xC0D0E0); snd_at(S_RICO,x,y,0.5f); break; /* var -1 = broken, no light */
+    case PP_TNT: p->alive=0; spawn_sparks(x,y,0,0,10,0xFFD060); add_hazard(HZ_TNT,x,y,62,0.22f,140,2); break; /* short fuse: chains go off one after another */
     case PP_LADA: p->type=PP_WRECK; p->hp=99999; explosion(x,y,66,110,2); add_hazard(HZ_FIRE,x,y,18,6,10,2); spawn_debris(x,y,26,0x303030); break;
     case PP_BENCH: p->alive=0; spawn_debris(x,y,14,0x5A4028); break;
     default: p->alive=0;
@@ -168,17 +170,28 @@ static Prop *prop_hit(float x,float y,float pad){
 }
 
 /* ---------- explosion ---------- */
+/* ---------- wildfire (act II fields): corn burns away tile by tile, hay bales go up, the fire keeps walking ---------- */
+static void ignite_corn(int tx,int ty){ if(!inb(tx,ty)||tile[ty][tx]!=T_WALL||wst[ty][tx]!=W_CORN) return;
+  unwall_tile(tx,ty); float x=tx*TS+8.f, y=ty*TS+8.f; add_hazard(HZ_FIRE,x,y,11,2.2f+frnd()*1.5f,6,2); spawn_fire(x,y,6,8); spawn_embers(x,y,4); if(irnd(3)==0) snd_at(S_FLAME,x,y,0.35f); }
+static void fire_spread(float x,float y,float r,float chance){
+  for(int ty=(int)((y-r)/TS);ty<=(int)((y+r)/TS);ty++) for(int tx=(int)((x-r)/TS);tx<=(int)((x+r)/TS);tx++)
+    if(inb(tx,ty) && wst[ty][tx]==W_CORN && tile[ty][tx]==T_WALL && dist(x,y,tx*TS+8.f,ty*TS+8.f)<r+8 && frnd()<chance) ignite_corn(tx,ty);
+  for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(p->alive && p->type==PP_HAYBALE && dist(x,y,p->x,p->y)<r+8 && frnd()<chance*1.5f) damage_prop(p,999,0,0); }
+}
 static void explosion(float x,float y,float r,float dmg,int owner){
   r*= (owner==0)?P.m_blast:1.0f;
   snd_at(S_EXPLO,x,y,1.0f); g.shake+=7*(r/50); if(g.hitstop<0.03f) g.hitstop=0.03f;
   spawn_flash(x,y,r*2.2f,0xFFA040,0.25f); spawn_flash(x,y,r*0.9f,0xFFFFE0,0.1f); spawn_ring(x,y,r,0xFFC080,0.3f);
   spawn_fire(x,y,(int)(r*0.6f),r*1.2f); spawn_smoke(x,y,(int)(r*0.35f),0x202020); spawn_sparks(x,y,0,0,(int)(r*0.6f),0xFFC060); spawn_debris(x,y,12,0x302820); spawn_embers(x,y,10);
-  decal_scorch(x,y,r*0.55f);
+  decal_scorch(x,y,r*0.55f); fire_spread(x,y,r*0.8f,1.0f);
   for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive||e->spawn>0) continue; float d=dist(x,y,e->x,e->y); if(d>r+e->r) continue;
     if(owner==1 && !e->boss && ed[e->type].look==LK_SKULL) continue;
     float f=1-0.6f*d/(r+e->r); float dx=e->x-x, dy=e->y-y; int prev=dmg_src_player; dmg_src_player=(owner!=1); hurt_enemy(e,dmg*f*(owner==1?0.5f:1.0f),dx,dy,320*f,DK_EXPLO); dmg_src_player=prev; }
   float d=dist(x,y,P.x,P.y); if(P.alive && d<r+5){ float f=1-0.6f*d/(r+5); hurt_player(dmg*f*(owner==0?0.3f:(owner==2?0.55f:0.6f)),x,y,DK_EXPLO); }
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive) continue; if(dist(x,y,p->x,p->y)<r+fmaxf(p->hw,p->hh)) damage_prop(p,dmg*0.8f,p->x-x,p->y-y); }
+  for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive||p->type!=PP_SUPPORT||dist(x,y,p->x,p->y)>r+20) continue; /* blast a mine support: the roof comes down */
+    p->alive=0; spawn_debris(p->x,p->y,20,0x5A4028); add_ftext(p->x,p->y-16,"CAVE-IN!",0xD0B080); g.shake+=6;
+    for(int k=0;k<9;k++) add_hazard(HZ_ROCK,p->x+frange(-56,56),p->y+frange(-56,56),9+frnd()*5,0.55f+frnd()*0.9f,45,2); }
   for(int i=0;i<MAXPT;i++){ Part*p=&pts[i]; if(!p->alive||(p->type!=PT_GIB&&p->type!=PT_SHELL&&p->type!=PT_DEBRIS)) continue; float dd=dist(x,y,p->x,p->y); if(dd<r*1.3f&&dd>0.1f){ float k=(1-dd/(r*1.3f))*200; p->vx+=(p->x-x)/dd*k; p->vy+=(p->y-y)/dd*k; p->vz+=k*0.6f; } }
 }
 
@@ -210,6 +223,9 @@ static int fac_hostile(int pf,Ent*e){ return (pf==FAC_SF) != (e->faction==FAC_SF
 static int nearest_enemy(float x,float y,float maxd){
   int best=-1; float bd=maxd; for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive||e->spawn>0) continue; float d=dist(x,y,e->x,e->y); if(d<bd){ bd=d; best=i; } } return best;
 }
+static int is_shotgun(int w){ return w==W_PUMP||w==W_SAWED; }
+/* high-caliber handguns: every revolver, plus the COLT 1911 and SNUB REVOLVER pistol variants */
+static int is_hical(int w){ return w==W_MAGNUM || (w==W_PISTOL && (P.vcur[W_PISTOL]==1||P.vcur[W_PISTOL]==5)) || (w==W_AK && P.vcur[W_AK]==V_SVD); } /* + the SVD: same heavy-round impact */
 static void proj_update(float dt){
   for(int i=0;i<MAXPR;i++){ Proj*p=&prj[i]; if(!p->alive) continue;
     p->life-=dt; p->t+=dt;
@@ -237,6 +253,7 @@ static void proj_update(float dt){
         if(p->type==PR_GRENADE||p->type==PR_FRAG){ if(wall_at(nx,p->y)) { p->vx=-p->vx*0.6f; sx=-sx; } if(wall_at(p->x,ny)) { p->vy=-p->vy*0.6f; sy=-sy; } continue; }
         if((p->type==PR_BULLET||p->type==PR_PELLET) && p->owner==0 && P.ricochet && p->bounce==0){ p->bounce=1; if(wall_at(nx,p->y)){ p->vx=-p->vx; sx=-sx; } if(wall_at(p->x,ny)){ p->vy=-p->vy; sy=-sy; } spawn_sparks(nx,ny,-sx,-sy,4,0xFFE0A0); continue; }
         if(p->type==PR_BULLET||p->type==PR_PELLET||p->type==PR_EBULLET){ spawn_sparks(p->x,p->y,-sx,-sy,5,0xFFD080); spawn_debris(p->x,p->y,2,0x606060); wall_hole(nx,ny); if(irnd(6)==0) snd_at(S_RICO,nx,ny,0.35f); }
+        if((p->type==PR_FLAME||p->type==PR_EFLAME||p->type==PR_FIREBALL) && irnd(4)==0) fire_spread(nx,ny,4,1.0f); /* flames lick the corn */
         proj_impact(p,p->x,p->y); dead=1; break; }
       Prop*pp=(ztype&&p->z>8)?NULL:prop_hit(nx,ny,1);
       if(pp && p->type!=PR_FLAME && p->type!=PR_EFLAME){
@@ -249,9 +266,15 @@ static void proj_update(float dt){
           float rr=e->r+p->r; if(fabsf(e->x-p->x)>rr||fabsf(e->y-p->y)>rr) continue; if(sqr(e->x-p->x)+sqr(e->y-p->y)>rr*rr) continue;
           if(p->type==PR_GRENADE||p->type==PR_ROCKET||p->type==PR_FRAG){ proj_impact(p,p->x,p->y); dead=1; break; }
           int kind=p->type==PR_PELLET?DK_PELLET:(p->type==PR_FLAME?DK_FIRE:(p->type==PR_SKULL?DK_HOLY:DK_BULLET));
-          if(p->type==PR_FLAME){ e->burn=fmaxf(e->burn,2.5f); }
+          if(p->type==PR_FLAME){ e->heat=fminf(6,e->heat+0.25f); e->burn=fmaxf(e->burn,1.5f+0.4f*e->heat); }
           if((p->type==PR_BULLET||p->type==PR_PELLET) && P.m_ignite>0 && frnd()<P.m_ignite) e->burn=fmaxf(e->burn,2.0f);
-          hurt_enemy(e,p->dmg,p->vx,p->vy,p->knock,kind); g.hits++;
+          int hc=p->type==PR_BULLET && is_hical(p->weap);
+          hit_weap=p->weap; hurt_enemy(e,p->dmg,p->vx,p->vy,p->knock,kind); hit_weap=-1; g.hits++;
+          if(hc){ /* heavy round: exit wound spray and a tiny freeze on every hit */
+            float sl=sqrtf(p->vx*p->vx+p->vy*p->vy)+0.01f; spawn_blood(e->x+p->vx/sl*e->r,e->y+p->vy/sl*e->r,p->vx,p->vy,10,e->boss?boss_bloodt[e->type]:ed[e->type].blood,230);
+            g.hitstop=fmaxf(g.hitstop,0.02f); }
+          /* shotgun at close range: survivors get blown back like a kick, slamming into walls and each other */
+          if(p->type==PR_PELLET && e->alive && !e->boss && is_shotgun(p->weap) && dist(P.x,P.y,e->x,e->y)<70) e->kickt=fmaxf(e->kickt,0.3f);
           p->lasthit=k;
           if(p->type==PR_SKULL){ proj_impact(p,p->x,p->y); dead=1; break; }
           if(--p->pierce<0){ dead=1; break; } }
@@ -264,7 +287,11 @@ static void proj_update(float dt){
           if(p->type!=PR_EFLAME){ proj_impact(p,p->x,p->y); dead=1; break; } }
         if(dead) break; }
       if(p->owner!=0 && P.alive && !(ztype&&p->z>10)){
-        float rr=5+p->r; if(sqr(P.x-p->x)+sqr(P.y-p->y)<rr*rr && P.inv<=0){
+        float rr=5+p->r, pd2=sqr(P.x-p->x)+sqr(P.y-p->y);
+        /* close call: dash through a shot - dash refunded, brief slow-mo, combo kept alive */
+        if(P.dash_t>0 && !P.pdash && pd2<(rr+5)*(rr+5) && p->type!=PR_HOOK){ P.pdash=1; P.dash_cd=0; g.slowmo=fmaxf(g.slowmo,0.3f); g.combo_t=fmaxf(g.combo_t,3.0f*P.m_combo);
+          add_ftext(P.x,P.y-12,"CLOSE CALL!",0x80E0FF); snd(S_DASH,0.9f,0,0.6f); spawn_ring(P.x,P.y,18,0x80E0FF,0.2f); }
+        if(pd2<rr*rr && P.inv<=0){
           if(p->type==PR_EFLAME){ hurt_player(p->dmg,p->x,p->y,DK_FIRE); dead=1; break; }
           if(p->type==PR_HOOK){ P.vx=(p->x-P.x)*0+cosf(p->ang+PI)*360; P.vy=sinf(p->ang+PI)*360; hurt_player(p->dmg,p->x,p->y,DK_MELEE); dead=1; break; }
           hurt_player(p->dmg,p->x,p->y,p->type==PR_ACID?DK_ACID:DK_BULLET); proj_impact(p,p->x,p->y); dead=1; break; } }

@@ -60,14 +60,18 @@ static float fbm(float x,float y,u32 s){ return vnoise(x,y,s)*0.55f+vnoise(x*2.1
 
 /* ---------- input ---------- */
 enum { K_W,K_A,K_S,K_D,K_UP,K_DOWN,K_LEFT,K_RIGHT,K_SPACE,K_SHIFT,K_ESC,K_ENTER,K_R,K_Q,K_E,K_F,K_G,K_TAB,K_P,K_M,K_F2,K_F11,
-       K_1,K_2,K_3,K_4,K_5,K_6,K_7,K_8,K_9,K_0, K_V,K_C, K_LBR,K_RBR, K_COUNT };
+       K_1,K_2,K_3,K_4,K_5,K_6,K_7,K_8,K_9,K_0, K_V,K_C, K_LBR,K_RBR, K_O, K_COUNT };
 typedef struct { u8 down[K_COUNT], pressed[K_COUNT]; int mx,my; u8 mb[4], mpress[4]; int wheel; int quit; } Input;
 static Input in;
+/* key codes passed from the platform layers = Windows virtual-key numbers (letters and digits are their ASCII) */
+enum { KC_BACK=0x08, KC_TAB=0x09, KC_ENTER=0x0D, KC_SHIFT=0x10, KC_CTRL=0x11, KC_ALT=0x12, KC_ESC=0x1B, KC_SPACE=0x20, KC_LEFT=0x25, KC_UP=0x26, KC_RIGHT=0x27, KC_DOWN=0x28, KC_F1=0x70, KC_F2=0x71, KC_F11=0x7A, KC_LBR=0xDB, KC_RBR=0xDD };
+/* player settings read by game code (the settings screen and file live in ui.c); 0-10 scales, 5 = the original look for grain */
+static int set_shake=10, set_flash=10, set_grain=5, set_bigtext=0, set_aim=0;
 
 /* ---------- audio ---------- */
 enum { S_PISTOL,S_UZI,S_SHOTGUN,S_SAWED,S_RIFLE,S_MAGNUM,S_SAW,S_FLAME,S_GLAUNCH,S_MINIGUN,S_ROCKET,S_RAIL,S_SOUL,S_ESHOT,
        S_EXPLO,S_SPLAT,S_SPLAT2,S_GIB,S_HIT,S_RICO,S_PICKUP,S_WPICKUP,S_HURT,S_SCREAM,S_SCREAM2,S_GROWL,S_DASH,S_KICK,
-       S_RELOAD,S_EMPTY,S_FIREBALL,S_LASER,S_ROAR,S_BARK,S_PORTAL,S_ABILITY,S_MENU,S_SELECT,S_HEART,S_SHELL,S_THROW,S_SCREECH,
+       S_RELOAD,S_EMPTY,S_FIREBALL,S_LASER,S_ROAR,S_BARK,S_PORTAL,S_ABILITY,S_MENU,S_SELECT,S_HEART,S_SHELL,S_THROW,S_SCREECH,S_SNIPER,
        S_COUNT };
 enum { MUS_SILENT, MUS_TITLE, MUS_LEVEL, MUS_BOSS, MUS_DEAD, MUS_CALM };
 static void snd(int id,float vol,float pan,float pitch);
@@ -92,7 +96,8 @@ enum { PR_BULLET,PR_PELLET,PR_FLAME,PR_GRENADE,PR_ROCKET,PR_RAIL,PR_SKULL,PR_SAW
 typedef struct { const char *name; float dmg, rate; int pellets; float spread, speed; int mag; float reload; int maxammo;
   int proj; float knock; int pierce; int snd; float shake, life; int tier; u32 col; } WeapDef;
 /* weapon variants: same class, slightly different stats and look. std = bitmask of acts where it is the default */
-#define NVAR 6
+#define NVAR 7
+#define V_SVD 6 /* ASSAULT RIFLE variant 7: SVD DRAGUNOV sniper rifle */
 typedef struct { const char *name; float dmg, rate, spread, mag, reload; int light, scope, supp, drum, shortb; float len; int std; } WVar;
 #define NPAINT 7
 enum { MW_BAT,MW_PIPE,MW_WRENCH,MW_HAMMER,MW_CROWBAR,MW_MACHETE,MW_KNIFE,MW_PITCHFORK,MW_AXE,MW_SHOVEL,MW_SICKLE,MW_SLEDGE,MW_BATON,MW_PICKAXE,MW_SPEAR,MW_BONEBLADE,MW_CHAINSAW,MW_DRILL,MW_COUNT };
@@ -116,6 +121,11 @@ typedef struct { const char *name,*title,*desc; int act, mech; float hp,speed; i
 #define NCH 12
 #define NACT 3
 typedef struct { const char *name,*desc; } PerkDef;
+/* difficulty: dmg_in = damage to player, ehp/ecount = enemy health/numbers, erate = enemy attack speed, ebspd = enemy bullet speed,
+   kneed = share of kills that opens the exit, heal = health pickups, amb = ambush interval, cont = continues per act (-1 = unlimited),
+   ckact = checkpoints only at the start of an act, score = score multiplier */
+typedef struct { const char *name,*sub; float dmg_in, ehp, ecount, erate, ebspd, kneed, heal, amb_lo, amb_hi; int cont, ckact; float score; } DiffDef;
+#define NDIFF 4
 #define NPERK 26
 enum { DK_BULLET,DK_PELLET,DK_EXPLO,DK_FIRE,DK_SAW,DK_MELEE,DK_RAIL,DK_HOLY,DK_ACID };
 
@@ -125,6 +135,7 @@ typedef struct {
   int state, alerted, cnt, phase; float tx,ty, t2, t3, lx, ly; float think; int burst, hasLOS, wander;
   float dirx, diry; float lastseen; float kickt;
   u32 vs; int wv, paint, mw, faction, target; float dmgm, retarget;
+  float heat; /* flamethrower burn stacks 0..6 */
 } Ent;
 #define MAXE 300
 
@@ -139,7 +150,7 @@ enum { GIB_HEAD,GIB_ARM,GIB_LEG,GIB_CHUNK,GIB_GUTS,GIB_EYE,GIB_BONE,GIB_HORN,GIB
 typedef struct { int alive,type,solid; float x,y,hw,hh,hp,t; int var; } Prop;
 #define MAXPROP 500
 enum { PP_BARREL,PP_FIREBARREL,PP_CAR,PP_CRATE,PP_DUMPSTER,PP_LAMP,PP_PILLAR,PP_CANDLES,PP_CAGE,PP_WRECK,PP_TOTEM,PP_SOFA,
-       PP_HAYBALE,PP_TRACTOR,PP_TOXBARREL,PP_MILTRUCK,PP_LADA,PP_KIOSK,PP_BENCH,PP_MINECART,PP_CRYSTAL,PP_FUNGUS,PP_SUPPORT,PP_STUMP };
+       PP_HAYBALE,PP_TRACTOR,PP_TOXBARREL,PP_MILTRUCK,PP_LADA,PP_KIOSK,PP_BENCH,PP_MINECART,PP_CRYSTAL,PP_FUNGUS,PP_SUPPORT,PP_STUMP,PP_TNT };
 
 typedef struct { int alive,type,sub,var,paint; float x,y,t; } Pickup;
 #define MAXPK 240
@@ -147,7 +158,7 @@ enum { PK_HEALTH,PK_ARMOR,PK_AMMO,PK_WEAPON,PK_GRENADE,PK_BIGHEALTH };
 
 typedef struct { int alive,type,owner; float x,y,r,t,life,dmg,tick; int bt; } Hazard;
 #define MAXHZ 200
-enum { HZ_FIRE,HZ_ACID,HZ_METEOR,HZ_WAVE,HZ_POOL,HZ_TENTACLE };
+enum { HZ_FIRE,HZ_ACID,HZ_METEOR,HZ_WAVE,HZ_POOL,HZ_TENTACLE,HZ_TNT,HZ_ROCK }; /* TNT: lit fuse, ROCK: falling rock (cave-in) */
 
 typedef struct { int alive; float x,y,t; char s[28]; u32 col; } FText;
 #define MAXFT 48
@@ -164,9 +175,10 @@ typedef struct {
   float m_dmg,m_rate,m_speed,m_reload,m_ammo,m_dash,m_combo,m_blast; int vamp,combust,ricochet,second_wind;
   int perkc[NPERK]; float heartbeat; float recoil; float deadt; int lastw;
   float m_exec, m_kick, m_luck, m_magnet, m_mag, m_berserk, m_heal, m_spread, m_ignite, m_dashlen, m_scav; int adren, thorns;
+  float ar_buff; int ar_tried, pdash; /* active reload damage buff; active reload already tried this reload; close call already triggered this dash */
 } Player;
 
-enum { ST_TITLE, ST_CHARSEL, ST_PLAY, ST_PAUSE, ST_PERK, ST_DEAD, ST_WIN, ST_HELP, ST_SLOTS, ST_ACTCLEAR, ST_LOADOUT };
+enum { ST_TITLE, ST_CHARSEL, ST_PLAY, ST_PAUSE, ST_PERK, ST_DEAD, ST_WIN, ST_HELP, ST_SLOTS, ST_ACTCLEAR, ST_LOADOUT, ST_DIFF, ST_SETTINGS };
 typedef struct {
   int state; float t, rt; int level, loop, act; float hell; int gen; const char *lname;
   int kills, kneed, etotal, exit_open; float exitx, exity, startx, starty;
@@ -176,6 +188,7 @@ typedef struct {
   int boss_used[NBOSS]; char msg[64]; float msg_t; float card_t; char bossname[40]; char bosssub[48]; float bosscard;
   int perk_choices[3]; int sel; float ambr,ambg,ambb; u32 seed; float flowt; long hiscore; int crt; float gtime; int shots, hits;
   int bossdead; float endt; float ambush_t; int lastch, lastboss; float rage; int musicoff; float lvtime; int lvkills;
+  int diff;
 } Game;
 
 static Game g; static Player P;
@@ -198,6 +211,8 @@ static void hurt_enemy(Ent *e,float dmg,float dx,float dy,float knock,int kind);
 static void hurt_player(float dmg,float sx,float sy,int kind);
 static int  spawn_enemy(int type,float x,float y,int alerted);
 static int dmg_src_player=1;
+static float wcard_until=0; /* weapon name card near screen centre is shown until this g.rt */
+static int hit_weap=-1; /* player weapon class of the projectile currently dealing damage, -1 otherwise (drives kill impact) */
 static void add_ftext(float x,float y,const char *s,u32 col);
 static void draw_corpse(Surf *s,int type,float x,float y,float ang,float ox,float oy,int headless,u32 vs);
 static void draw_gib(Surf *s,int sub,float x,float y,float ang,u32 col,int bt,float sz);

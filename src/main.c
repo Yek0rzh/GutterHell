@@ -65,28 +65,22 @@ static void create_image(void){
 }
 static void present(void){
   int bpl=img->bytes_per_line/4; u32*dst=(u32*)img->data;
-  int scan = g.crt && scale>=3;
-  for(int y=0;y<SH;y++){ u32*src=&scr_px[y*SW];
-    for(int sy=0;sy<scale;sy++){ int Y=offy+y*scale+sy; if(Y>=winh) break; u32*row=&dst[Y*bpl+offx];
-      int dark = scan && sy==scale-1;
-      if(!dark){ for(int x=0;x<SW;x++){ u32 c=src[x]; for(int sx=0;sx<scale;sx++) *row++=c; } }
-      else { for(int x=0;x<SW;x++){ u32 c=(src[x]>>1)&0x7F7F7F; for(int sx=0;sx<scale;sx++) *row++=c; } } } }
+  if(bpl>=SW*scale && winh>=SH*scale) screen_blit(dst,bpl,scale,offx,offy); /* window smaller than 480x270: draw nothing */
   if(use_shm) pXShmPutImage(dpy,win,gc,img,0,0,0,0,winw,winh,False); else XPutImage(dpy,win,gc,img,0,0,0,0,winw,winh);
   XSync(dpy,False);
 }
-static int map_key(KeySym k){
-  switch(k){ case XK_w: case XK_W: return K_W; case XK_a: case XK_A: return K_A; case XK_s: case XK_S: return K_S; case XK_d: case XK_D: return K_D;
-    case XK_Up: return K_UP; case XK_Down: return K_DOWN; case XK_Left: return K_LEFT; case XK_Right: return K_RIGHT;
-    case XK_space: return K_SPACE; case XK_Shift_L: case XK_Shift_R: return K_SHIFT; case XK_Escape: return K_ESC; case XK_Return: case XK_KP_Enter: return K_ENTER;
-    case XK_r: case XK_R: return K_R; case XK_q: case XK_Q: return K_Q; case XK_e: case XK_E: return K_E; case XK_f: case XK_F: return K_F; case XK_g: case XK_G: return K_G;
-    case XK_Tab: return K_TAB; case XK_p: case XK_P: return K_P; case XK_m: case XK_M: return K_M; case XK_F2: return K_F2; case XK_F11: return K_F11;
-    case XK_1: return K_1; case XK_2: return K_2; case XK_3: return K_3; case XK_4: return K_4; case XK_5: return K_5; case XK_6: return K_6; case XK_7: return K_7; case XK_8: return K_8; case XK_9: return K_9; case XK_0: return K_0; case XK_bracketleft: case XK_Cyrillic_ha: case XK_Cyrillic_HA: case XK_z: case XK_Z: return K_LBR;
-    case XK_bracketright: case XK_Cyrillic_hardsign: case XK_Cyrillic_HARDSIGN: case XK_Ukrainian_yi: case XK_Ukrainian_YI: case XK_x: case XK_X: return K_RBR; case XK_v: case XK_V: return K_V; case XK_c: case XK_C: return K_C; }
-  return -1;
+static int map_key(KeySym k){ /* X keysym -> key code (Windows virtual-key numbers, see KC_* in core.h) */
+  if(k>=XK_a&&k<=XK_z) return 'A'+(int)(k-XK_a); if(k>=XK_A&&k<=XK_Z) return 'A'+(int)(k-XK_A); if(k>=XK_0&&k<=XK_9) return '0'+(int)(k-XK_0); if(k>=XK_F1&&k<=XK_F12) return KC_F1+(int)(k-XK_F1);
+  switch(k){ case XK_space: return KC_SPACE; case XK_Shift_L: case XK_Shift_R: return KC_SHIFT; case XK_Control_L: case XK_Control_R: return KC_CTRL; case XK_Alt_L: case XK_Alt_R: return KC_ALT;
+    case XK_Tab: return KC_TAB; case XK_Return: case XK_KP_Enter: return KC_ENTER; case XK_Escape: return KC_ESC; case XK_BackSpace: return KC_BACK;
+    case XK_Left: return KC_LEFT; case XK_Right: return KC_RIGHT; case XK_Up: return KC_UP; case XK_Down: return KC_DOWN;
+    case XK_bracketleft: case XK_Cyrillic_ha: case XK_Cyrillic_HA: return KC_LBR; case XK_bracketright: case XK_Cyrillic_hardsign: case XK_Cyrillic_HARDSIGN: case XK_Ukrainian_yi: case XK_Ukrainian_YI: return KC_RBR;
+    case XK_semicolon: return 0xBA; case XK_equal: return 0xBB; case XK_comma: return 0xBC; case XK_minus: return 0xBD; case XK_period: return 0xBE; case XK_slash: return 0xBF; case XK_grave: return 0xC0; case XK_backslash: return 0xDC; case XK_apostrophe: return 0xDE; }
+  return 0;
 }
-static void toggle_fullscreen(void){
+static void plat_winmode(int m){ /* X11: borderless and fullscreen are both the WM fullscreen state */
   Atom st=XInternAtom(dpy,"_NET_WM_STATE",False), fs=XInternAtom(dpy,"_NET_WM_STATE_FULLSCREEN",False);
-  XEvent e; memset(&e,0,sizeof e); e.type=ClientMessage; e.xclient.window=win; e.xclient.message_type=st; e.xclient.format=32; e.xclient.data.l[0]=2; e.xclient.data.l[1]=(long)fs; e.xclient.data.l[3]=1;
+  XEvent e; memset(&e,0,sizeof e); e.type=ClientMessage; e.xclient.window=win; e.xclient.message_type=st; e.xclient.format=32; e.xclient.data.l[0]=m?1:0; e.xclient.data.l[1]=(long)fs; e.xclient.data.l[3]=1;
   XSendEvent(dpy,DefaultRootWindow(dpy),False,SubstructureRedirectMask|SubstructureNotifyMask,&e);
 }
 static unsigned kc_lbr=0, kc_rbr=0;
@@ -194,13 +188,12 @@ int main(int argc,char**argv){
   while(!in.quit){
     while(XPending(dpy)){ XEvent ev; XNextEvent(dpy,&ev);
       switch(ev.type){
-        case KeyPress: { int k=map_key(XLookupKeysym(&ev.xkey,0)); if(k<0 && ev.xkey.keycode==kc_lbr) k=K_LBR; if(k<0 && ev.xkey.keycode==kc_rbr) k=K_RBR; if(k>=0){ if(!in.down[k]) in.pressed[k]=1; in.down[k]=1; if(k==K_F11) toggle_fullscreen(); } break; }
-        case KeyRelease: { int k=map_key(XLookupKeysym(&ev.xkey,0)); if(k<0 && ev.xkey.keycode==kc_lbr) k=K_LBR; if(k<0 && ev.xkey.keycode==kc_rbr) k=K_RBR; if(k>=0) in.down[k]=0; break; }
+        case KeyPress: case KeyRelease: { int kc=map_key(XLookupKeysym(&ev.xkey,0)); if(ev.xkey.keycode==kc_lbr) kc=KC_LBR; if(ev.xkey.keycode==kc_rbr) kc=KC_RBR; if(kc) key_event(kc,ev.type==KeyPress); break; }
         case ButtonPress: if(ev.xbutton.button<=3){ in.mb[ev.xbutton.button]=1; in.mpress[ev.xbutton.button]=1; } else if(ev.xbutton.button==4) in.wheel++; else if(ev.xbutton.button==5) in.wheel--; break;
         case ButtonRelease: if(ev.xbutton.button<=3) in.mb[ev.xbutton.button]=0; break;
         case MotionNotify: in.mx=clampi((ev.xmotion.x-offx)/scale,0,SW-1); in.my=clampi((ev.xmotion.y-offy)/scale,0,SH-1); break;
         case ConfigureNotify: if(ev.xconfigure.width!=winw||ev.xconfigure.height!=winh){ winw=ev.xconfigure.width; winh=ev.xconfigure.height; create_image(); } break;
-        case FocusOut: if(bench) break; memset(in.down,0,sizeof in.down); memset(in.mb,0,sizeof in.mb); if(g.state==ST_PLAY) g.state=ST_PAUSE; break;
+        case FocusOut: if(bench) break; memset(in.down,0,sizeof in.down); memset(in.mb,0,sizeof in.mb); if(g.state==ST_PLAY && set_focuspause) g.state=ST_PAUSE; break;
         case ClientMessage: if((Atom)ev.xclient.data.l[0]==wm_delete) in.quit=1; break; } }
     double t=now(); float dt=(float)(t-last); last=t; if(dt>0.05f) dt=0.05f;
     if(bench){ in.mb[1]=(bench_frames/30)%2; in.down[K_D]=(bench_frames/90)%2; in.down[K_S]=(bench_frames/70)%2; in.mx=SW/2+80; in.my=SH/2; if(bench_frames%120==0) in.pressed[K_F]=1; if(bench_frames%50==0) in.pressed[K_SPACE]=1; if(bench_frames%200==0) in.pressed[K_E]=1;
@@ -215,7 +208,7 @@ int main(int argc,char**argv){
     if(bench && getenv("GH_SHOT") && (bench_frames>=600&&bench_frames<600+27*150?(bench_frames-600)%150==140:bench_frames%300==250)){ char fn[256]; snprintf(fn,sizeof fn,"%s/shot%04d.ppm",getenv("GH_SHOT"),bench_frames); FILE*f=fopen(fn,"wb"); if(f){ fprintf(f,"P6 %d %d 255\n",SW,SH); for(int i=0;i<SW*SH;i++){ unsigned char c[3]={(unsigned char)CR(scr_px[i]),(unsigned char)CG(scr_px[i]),(unsigned char)CB(scr_px[i])}; fwrite(c,1,3,f);} fclose(f);} }
     present();
     frames++; if(t-fpsT>=5){ if(bench) fprintf(stderr,"[fps] %.1f  state=%d level=%d ents=%d\n",frames/(t-fpsT),g.state,g.level,minions_alive()); frames=0; fpsT=t; }
-    double el=now()-t; double target=1.0/120; if(el<target){ struct timespec ts={0,(long)((target-el)*1e9)}; nanosleep(&ts,NULL); }
+    double el=now()-t; double target=fps_target(); if(el<target){ struct timespec ts={0,(long)((target-el)*1e9)}; nanosleep(&ts,NULL); }
   }
   save_hiscore(); audio_shutdown(); destroy_image(); XCloseDisplay(dpy);
   return 0;

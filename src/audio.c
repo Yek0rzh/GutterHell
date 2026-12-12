@@ -40,13 +40,41 @@ static void mk_formant(int id,float len,float f0,float f1,float vib,float fa,flo
     d[i]=tanhf(x*env*drive); }
   snorm(id,0.85f);
 }
+/* heavy handgun ("meaty heavy"): noise crack, low-passed noise blast, fast-dropping punch, low rumble, then a de-hiss slide.
+   one-pole filters only (no resonance), so nothing rings or wobbles */
+static inline float op1(float*s,float x,float fc){ *s+=(1-expf(-TAU*fc/SR))*(x-*s); return *s; }
+static void heavy_into(float*d,int n){
+  float b1=0,b2=0,r1=0,r2=0,h1=0,h2=0,ph=0;
+  for(int i=0;i<n;i++){ float t=(float)i/SR, x=0;
+    if(t<0.003f) x+=an()*1.6f*(1-t/0.003f);
+    float fc=350+5650*expf(-t*35); x+=op1(&b2,op1(&b1,an(),fc),fc)*3.0f*expf(-t*22)*2.2f;
+    ph+=TAU*(46+89*expf(-t*42))/SR; x+=sinf(ph)*3.0f*expf(-t*18);
+    x+=op1(&r2,op1(&r1,an(),220),220)*0.8f*expf(-t*7)*(1-expf(-t*80))*6.0f;
+    float y=clampf(tanhf(x*7.5f),-0.74f,0.74f);
+    float hc=t<0.006f?16000:2300+13700*expf(-(t-0.006f)*120); d[i]=op1(&h2,op1(&h1,y,hc),hc); }
+  for(int i=n-220;i<n;i++) d[i]*=(float)(n-i)/220;
+}
+static void mk_heavy(int id){ float*d=sal(id,0.7f); heavy_into(d,smp[id].n); snorm(id,0.95f); } /* SVD sniper rifle */
+/* revolver: half the original magnum report (minus its white-noise tail = the hiss), half the heavy body, then de-hissed */
+static void mk_revolver(int id){
+  float*d=sal(id,0.8f); int n=smp[id].n, hn=(int)(0.7f*SR); float*hv=calloc(n,sizeof(float)); heavy_into(hv,hn);
+  float m=1e-6f; for(int i=0;i<hn;i++) m=fmaxf(m,fabsf(hv[i])); for(int i=0;i<hn;i++) hv[i]/=m;
+  SVF f={0,0}; float ph=0, h1=0, h2=0, om=1e-6f;
+  for(int i=0;i<n;i++){ float t=(float)i/SR; float x=svf(&f,an(),250+4600*expf(-t*18),0.6f,0)*expf(-t*9)*2.2f;
+    ph+=TAU*(65*(1+3*expf(-t*60)))/SR; x+=sinf(ph)*expf(-t*9); if(t<0.003f) x+=an()*1.4f;
+    d[i]=tanhf(x*4.6f); om=fmaxf(om,fabsf(d[i])); }
+  for(int i=0;i<n;i++){ float t=(float)i/SR; float y=0.55f*d[i]/om+0.45f*hv[i];
+    float hc=t<0.006f?16000:3200+12800*expf(-(t-0.006f)*90); d[i]=op1(&h2,op1(&h1,y,hc),hc); }
+  for(int i=n-220;i<n;i++) d[i]*=(float)(n-i)/220;
+  free(hv); snorm(id,0.95f);
+}
 static void sfx_init(void){
   mk_gun(S_PISTOL,.35f,5200,22,140,30,2.6f,8);
   mk_gun(S_UZI,.18f,6000,35,170,40,2.2f,14);
   mk_gun(S_SHOTGUN,.75f,3600,10,90,12,3.6f,4);
   mk_gun(S_SAWED,.9f,3000,7,70,8,4.8f,3);
   mk_gun(S_RIFLE,.42f,5600,16,120,22,3.2f,6);
-  mk_gun(S_MAGNUM,.8f,4600,9,65,9,4.6f,3);
+  mk_revolver(S_MAGNUM); mk_heavy(S_SNIPER);
   mk_gun(S_MINIGUN,.12f,6500,45,180,50,2.0f,20);
   mk_gun(S_ESHOT,.28f,2600,24,120,30,2.0f,10);
   mk_gun(S_GLAUNCH,.32f,900,16,75,14,2.0f,10);

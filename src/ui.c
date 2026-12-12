@@ -1,6 +1,6 @@
 /* GUTTER HELL - world rendering, HUD, menus */
 static void render_world(int with_player){
-  float shx=frange(-1,1)*g.shake, shy=frange(-1,1)*g.shake;
+  float sk=g.shake*set_shake/10.f, shx=frange(-1,1)*sk, shy=frange(-1,1)*sk;
   int cx=(int)floorf(g.camx+shx), cy=(int)floorf(g.camy+shy); float ox=(float)cx, oy=(float)cy;
   memset(emask,0,sizeof emask);
   for(int y=0;y<SH;y++){ int wy=cy+y; u32*dst=&scr_px[y*SW];
@@ -49,7 +49,7 @@ static void render_world(int with_player){
     if(L->flick==1) f=(hashf((int)(g.rt*12),i,7)>0.3f)?1:0.15f; else if(L->flick==2) f=(hashf((int)(g.rt*20),i,9)>0.12f)?1:0.0f;
     light_add(L->x,L->y,L->r,L->cr*f,L->cg*f,L->cb*f,0); }
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive) continue; if(p->x<ox-120||p->x>ox+SW+120||p->y<oy-120||p->y>oy+SH+120) continue;
-    if(p->type==PP_LAMP){ if(p->var<12) { if(hashf((int)(g.rt*9),i,3)<0.5f) continue; } light_add(p->x,p->y,105,0.95f,0.78f,0.5f,1); }
+    if(p->type==PP_LAMP){ if(p->var<0) continue; if(p->var<12) { if(hashf((int)(g.rt*9),i,3)<0.5f) continue; } light_add(p->x,p->y,105,0.95f,0.78f,0.5f,1); }
     else if(p->type==PP_FIREBARREL){ float f=0.85f+0.15f*sinf(g.rt*17+i)+0.1f*frnd(); light_add(p->x,p->y,85,1.0f*f,0.5f*f,0.15f*f,1); }
     else if(p->type==PP_CANDLES) light_add(p->x,p->y,45,0.8f,0.45f,0.15f,0);
     else if(p->type==PP_WRECK && p->hp>99000 && p->t<6) light_add(p->x,p->y,70,0.9f,0.4f,0.1f,0); }
@@ -75,6 +75,8 @@ static void render_world(int with_player){
   for(int i=0;i<MAXPK;i++) if(pks[i].alive) draw_pickup(&scr,&pks[i],ox,oy,1);
   for(int i=0;i<MAXHZ;i++){ Hazard*h=&hzs[i]; if(!h->alive) continue; float x=h->x-ox, y=h->y-oy;
     if(h->type==HZ_FIRE){ glow(&scr,x,y,h->r*1.4f,0xFF6010,0.35f*(1-h->t/h->life)+0.1f); }
+    else if(h->type==HZ_TNT){ glow(&scr,x,y-6,6,0xFFD060,1.2f+frnd()); }
+    else if(h->type==HZ_ROCK){ float k=h->t/h->life; ring(&scr,x,y,h->r,1.0f,0xA08060,200,1); blend_circle(&scr,x,y,h->r*k,0x000000,120); if(k>0.6f){ float z=(1-k)/0.4f*80; fill_circle(&scr,x,y-z,h->r*0.6f,0x5A4A3A); } }
     else if(h->type==HZ_METEOR||h->type==HZ_TENTACLE){ float k=h->t/h->life; u32 c=h->type==HZ_METEOR?0xFF3010:0xC03060; ring(&scr,x,y,h->r,1.2f,c,220,1); blend_circle(&scr,x,y,h->r*k,c,90);
       if(h->type==HZ_METEOR && k>0.7f){ float z=(1-k)/0.3f*90; glow(&scr,x+z*0.4f,y-z,9,0xFFA040,1.6f); } }
     else if(h->type==HZ_WAVE){ float r=h->r*h->t/h->life; ring(&scr,x,y,r,3,0xFFA060,200,1); } }
@@ -85,9 +87,10 @@ static void render_world(int with_player){
       if(d->atk==A_LASER && e->state==1){ float a=e->ang; aline(&scr,x,y,x+cosf(a)*300,y+sinf(a)*300,0x40FF60,90); glow(&scr,x+cosf(a)*6,y+sinf(a)*6,6+6*(1-e->st),0x40FF60,1.2f); }
       if(d->atk==A_LASER && e->state==2){ float bx=e->tx-ox, by=e->ty-oy; int n=(int)(dist(x,y,bx,by)/3)+1; for(int j=0;j<=n;j++) glow(&scr,lerpf(x,bx,(float)j/n),lerpf(y,by,(float)j/n),5,0x40FF60,0.5f); aline(&scr,x,y,bx,by,0xE0FFE0,255); }
       if(d->atk==A_MOLOTOV && e->alerted) glow(&scr,x+cosf(e->ang+1.2f)*8,y+sinf(e->ang+1.2f)*8,4,0xFF8020,1.0f);
-      if(e->burn>0) glow(&scr,x,y,e->r*1.6f,0xFF6010,0.5f); } }
+      if(e->burn>0) glow(&scr,x,y,e->r*(1.6f+e->heat*0.2f),0xFF6010,0.5f+e->heat*0.08f);
+      if(can_execute(e)){ float pu=0.5f+0.5f*sinf(g.rt*18); glow(&scr,x,y,e->r*2.2f,0xFF1010,0.4f+0.5f*pu); text_c(&scr,&fsm,(int)x,(int)(y-e->r-14),"!",0xFF3030,0,1); } /* executable: kick it */ } }
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive) continue; float x=p->x-ox, y=p->y-oy; if(x<-20||y<-20||x>SW+20||y>SH+20) continue;
-    if(p->type==PP_LAMP && !(p->var<12 && hashf((int)(g.rt*9),i,3)<0.5f)) glow(&scr,x,y-1,5,0xFFE0A0,1.4f);
+    if(p->type==PP_LAMP && p->var>=0 && !(p->var<12 && hashf((int)(g.rt*9),i,3)<0.5f)) glow(&scr,x,y-1,5,0xFFE0A0,1.4f);
     if(p->type==PP_FIREBARREL) glow(&scr,x,y,5,0xFF9030,1.2f);
     if(p->type==PP_CANDLES) for(int k=0;k<5;k++){ float a=k*TAU/5+p->var; glow(&scr,x+cosf(a)*3.5f,y+sinf(a)*3.5f-1,2,0xFFC060,1.5f); } }
   part_draw(&scr,ox,oy,1);
@@ -118,7 +121,8 @@ static void hud(void){
     if(n>1){ snprintf(buf,sizeof buf,"[ ] %d/%d of %d",idx,cnt,n); text_o(&scr,&fsm,10+text_w(&fmd,wvars[w][P.vcur[w]].name,1),SH-35,buf,cnt>1?0xA0C0FF:0x606878,0,1); } }
   if(P.cur==W_PISTOL) snprintf(buf,sizeof buf,"%d / INF",P.mag[P.cur]); else if(P.cur==W_CHAINSAW) snprintf(buf,sizeof buf,"FUEL %d",P.mag[P.cur]); else snprintf(buf,sizeof buf,"%d / %d",P.mag[P.cur],P.ammo[P.cur]);
   text_o(&scr,&fmd,8,SH-24,buf,P.mag[P.cur]==0?0xFF4040:0xFFFFFF,0,1);
-  if(P.reload_t>0){ float rt=preload(P.cur); bar(8,SH-10,70,3,1-P.reload_t/rt,0xFFFFFF,0x303030); text_o(&scr,&fsm,82,SH-12,"RELOAD",0xFFFFFF,0,1); }
+  if(P.reload_t>0){ float rt=preload(P.cur); bar(8,SH-10,70,3,1-P.reload_t/rt,0xFFFFFF,0x303030); blend_rect(&scr,8+(int)(AR_LO*70),SH-11,(int)((AR_HI-AR_LO)*70)+1,5,P.ar_tried?0x802020:0x40FF40,P.ar_tried?90:150); text_o(&scr,&fsm,82,SH-12,"RELOAD",0xFFFFFF,0,1); }
+  else if(P.ar_buff>0) text_o(&scr,&fsm,82,SH-12,"+20% DMG",((int)(g.rt*8)&1)?0x60FF60:0x30A030,0,1);
   for(int i=0;i<P.grenades;i++){ fill_circle(&scr,100+i*7,SH-18,2.6f,0x000000); fill_circle(&scr,100+i*7,SH-18,2,0x5A8A3A); }
   int x=8; for(int w=0;w<NW;w++){ if(!P.have[w]) continue; u32 col=w==P.cur?0xFFE080:((P.mag[w]+P.ammo[w]>0||w==0)?0x807060:0x402020); char k[4]; snprintf(k,sizeof k,"%c",w<9?'1'+w:'0'); fill_rect(&scr,x,SH-50,9,9,0x000000); rect_line(&scr,x,SH-50,9,9,col); text(&scr,&fsm,x+2,SH-49,k,col,1); x+=11; }
   /* objective */
@@ -143,6 +147,9 @@ static void hud(void){
       for(int k=0;k<6;k++){ float r=6-k; fill_circle(&scr,ax-cosf(a)*k*1.5f,ay-sinf(a)*k*1.5f,r*0.6f,col); } } }
   /* boss bar */
   if(g.boss_spawned && !g.bossdead && g.boss_idx>=0 && ents[g.boss_idx].alive){ Ent*b=&ents[g.boss_idx]; bar(SW/2-110,SH-16,220,6,b->hp/b->maxhp,0xC01010,0x200404); text_c(&scr,&fsm,SW/2,SH-26,g.bossname,0xFF6060,0,1); }
+  /* weapon card: name + ammo just below the player, so you never look away from the fight */
+  if(wcard_until>g.rt && P.alive && g.state==ST_PLAY){ float k=clampf((wcard_until-g.rt)/0.4f,0,1); int y=SH/2+28; text_c(&scr,&fmd,SW/2,y,wvars[P.cur][P.vcur[P.cur]].name,mulc(0xFFE0A0,k),0,1);
+    if(P.cur==W_PISTOL) snprintf(buf,sizeof buf,"%d / INF",P.mag[P.cur]); else if(P.cur==W_CHAINSAW) snprintf(buf,sizeof buf,"FUEL %d",P.mag[P.cur]); else snprintf(buf,sizeof buf,"%d / %d",P.mag[P.cur],P.ammo[P.cur]); text_c(&scr,&fsm,SW/2,y+14,buf,mulc(0xC0C0C0,k),0,1); }
   if(g.msg_t>0){ u32 c=g.msg_t<0.5f?mulc(0xFFE0C0,g.msg_t*2):0xFFE0C0; text_c(&scr,&fmd,SW/2,SH/2+60,g.msg,c,0,1); }
   if(g.card_t>0 && g.bosscard<=0){ float k=clampf(g.card_t>2.4f?(2.8f-g.card_t)*2.5f:g.card_t/0.6f,0,1); u32 c=mulc(0xD02020,k); snprintf(buf,sizeof buf,"ACT %d: %s  -  LEVEL %d",g.act+1,act_names[g.act],g.level);
     text_c(&scr,&fbg,SW/2,SH/2-50,buf,mulc(0xFFFFFF,k),0,1); text_c(&scr,&fbg,SW/2,SH/2-30,g.lname?g.lname:"",c,0,2); }
@@ -157,10 +164,11 @@ static void crosshair(int reload){
 }
 
 /* ---------- menus ---------- */
-static void slot_open(int save,int ret);
+static void slot_open(int save,int ret); static void settings_open(int ret); static void settings_load(void);
 static int charsel_next;
 static int title_sel=0; static float title_cam_t=0; static int title_ready=0;
 static void title_enter(void){
+  static int diff_init=0; if(!diff_init){ diff_init=1; g.diff=1; settings_load(); } /* default difficulty: GROWN-ASS MAN */
   g.state=ST_TITLE; g.level=1; g.loop=0; g.hell=0; P.alive=0; P.x=-9999; clear_world();
   g.act=irnd(NACT); g.level=1+irnd(9); level_generate(); g.lname=NULL; g.boss_level=0; g.exit_open=0;
   float h=g.hell; g.ambr=lerpf(0.36f,0.46f,h); g.ambg=lerpf(0.36f,0.16f,h); g.ambb=lerpf(0.46f,0.12f,h);
@@ -184,10 +192,10 @@ static void title_update(float dt){
   if(in.pressed[K_S]||in.pressed[K_DOWN]){ title_sel=(title_sel+1)%items; snd(S_MENU,0.6f,0,1); }
   for(int i=0;i<items;i++){ int y=160+i*15; if(in.my>=y-2&&in.my<y+13&&in.mx>SW/2-70&&in.mx<SW/2+70){ if(title_sel!=i){ title_sel=i; snd(S_MENU,0.5f,0,1);} if(in.mpress[1]) in.pressed[K_ENTER]=1; } }
   if(in.pressed[K_ENTER]||in.pressed[K_SPACE]){ snd(S_SELECT,0.8f,0,1);
-    if(title_sel==0){ g.state=ST_CHARSEL; g.act=0; g.sel=0; charsel_next=0; }
+    if(title_sel==0){ g.state=ST_DIFF; }
     else if(title_sel==1){ slot_open(0,ST_TITLE); }
-    else if(title_sel==2){ g.state=ST_HELP; }
-    else if(title_sel==3){ g.crt=!g.crt; }
+    else if(title_sel==2){ settings_open(ST_TITLE); }
+    else if(title_sel==3){ g.state=ST_HELP; }
     else in.quit=1; }
   if(in.pressed[K_ESC]) in.quit=1;
 }
@@ -199,7 +207,7 @@ static void title_render(void){
   text_c(&scr,&fbg,SW/2+(int)wob,y,t1,0xE8E0D0,0x200000,4);
   text_c(&scr,&fbg,SW/2-(int)wob,y+52,t2,0xC01010,0x000000,4);
   for(int i=0;i<14;i++){ int x=SW/2-70+(int)(hashf(i,1,5)*140); float len=fmodf(g.rt*(6+hashf(i,2,5)*10)+hashf(i,3,5)*30,26); fill_rect(&scr,x,y+52+50,2,(int)len,0x900808); fill_circle(&scr,x+1,y+102+len,1.6f,0xB01010); }
-  const char*items[5]={"DESCEND","LOAD GAME","HOW TO PLAY",g.crt?"SCANLINES: ON":"SCANLINES: OFF","QUIT"};
+  const char*items[5]={"DESCEND","LOAD GAME","SETTINGS","HOW TO PLAY","QUIT"};
   for(int i=0;i<5;i++){ u32 c=i==title_sel?0xFFE080:0x907060; text_c(&scr,&fmd,SW/2,160+i*15,items[i],c,0,1); if(i==title_sel){ text(&scr,&fmd,SW/2-80,160+i*15,">",0xFF3030,1); text(&scr,&fmd,SW/2+72,160+i*15,"<",0xFF3030,1); } }
   char buf[64]; snprintf(buf,sizeof buf,"HIGH SCORE  %ld",g.hiscore); text_c(&scr,&fsm,SW/2,SH-24,buf,0xA08080,0,1);
   #ifdef _WIN32
@@ -211,20 +219,245 @@ static void title_render(void){
 static void help_render(void){
   render_world(0); blend_rect(&scr,0,0,SW,SH,0x000000,200);
   text_c(&scr,&fbg,SW/2,14,"HOW TO SURVIVE",0xC01010,0,1);
-  static const char*L[]={"WASD / ARROWS ........ MOVE","MOUSE ................ AIM","LEFT CLICK ........... FIRE","RIGHT CLICK / V / C .. KICK  (launches enemies, parries bullets!)","SPACE / SHIFT ........ DASH  (invulnerable)",
-    "F .................... CHARACTER ABILITY","G .................... THROW GRENADE","R .................... RELOAD","Q/E/WHEEL/1-0 WEAPON  [ ] or Z X  VARIANT  TAB LAST","ESC .................. PAUSE    M  mute music   F11  fullscreen",
-    "","Kill 70% of the vermin to open the exit. Every second level ends in an arena -","something big lives there. Chain kills fast for score multipliers.","Barrels and cars explode. Kick enemy shots back at them.","Between levels: pick one of three perks, then choose which weapon variants to equip."};
+  static const char*L[]={"WASD / ARROWS ........ MOVE","MOUSE ................ AIM","LEFT CLICK ........... FIRE","RIGHT CLICK / V / C .. KICK  (launch foes, parry shots: late = PERFECT)","SPACE / SHIFT ........ DASH  (dodge through a shot = CLOSE CALL)",
+    "F .................... CHARACTER ABILITY","G .................... THROW GRENADE","R .................... RELOAD  (tap again in the green zone)","Q/E/WHEEL/1-0 WEAPON  [ ] or Z X  VARIANT  TAB LAST","ESC .................. PAUSE    M  mute music   F11  borderless",
+    "","Kill 70% of the vermin to open the exit. Every second level ends in an arena -","something big lives there. Chain kills fast for score multipliers.","Kick a stunned, bloodied foe (!) to EXECUTE it: +HP. Saw: ammo. Fire: armor.","Between levels: pick one of three perks, then choose which weapon variants to equip."};
   for(int i=0;i<15;i++) text(&scr,&fsm,30,44+i*12,L[i],i<10?0xE0D0C0:0xA09080,1);
   text_c(&scr,&fsm,SW/2,SH-16,"PRESS ENTER / ESC",0xFFE080,0,1);
 }
 static int charsel_next=0; /* 0 = new run, 1 = next act / next loop */
+/* ---------- settings: kept in their own file, separate from saves ---------- */
+static int set_master=10, set_music=10, set_sfx=10, set_sel=0, set_ret=ST_TITLE, set_tab=0, set_winmode=0, set_bright=5, set_curve=1, set_chroma=1;
+static int set_fps=1, set_bloom=0, set_flicker=0, set_focuspause=1, set_showfps=0, set_timer=0;
+static void plat_winmode(int m); /* platform layer: 0 window, 1 borderless, 2 fullscreen */
+/* rebindable actions; key codes are Windows virtual-key numbers on every platform (KC_* in core.h), two keys per action */
+#define NBIND 15
+static const int bind_k[NBIND]={K_W,K_S,K_A,K_D,K_SPACE,K_V,K_R,K_F,K_G,K_Q,K_E,K_TAB,K_LBR,K_RBR,K_M};
+static const char*bind_names[NBIND]={"MOVE UP","MOVE DOWN","MOVE LEFT","MOVE RIGHT","DASH","KICK","RELOAD","ABILITY","GRENADE","PREV WEAPON","NEXT WEAPON","LAST WEAPON","PREV VARIANT","NEXT VARIANT","MUTE MUSIC"};
+static const int bind_def[NBIND][2]={{'W'},{'S'},{'A'},{'D'},{KC_SPACE,KC_SHIFT},{'V','C'},{'R'},{'F'},{'G'},{'Q'},{'E'},{KC_TAB},{KC_LBR,'Z'},{KC_RBR,'X'},{'M'}};
+static int binds[NBIND][2]; static int bind_wait=-1;
+static void binds_reset(void){ memcpy(binds,bind_def,sizeof binds); }
+static void settings_apply(void){ music_vol=g.musicoff?0:0.62f*set_music/10.f*set_master/10.f; sfx_vol=0.85f*set_sfx/10.f*set_master/10.f; }
+/* file = these numbers in this order; new settings go at the end so older files still load */
+static int *const set_save[]={&set_master,&set_music,&set_sfx,&g.musicoff,&g.crt,&set_winmode,&set_bright,&set_curve,&set_chroma,
+  &set_shake,&set_flash,&set_fps,&set_grain,&set_bloom,&set_flicker,&set_aim,&set_bigtext,&set_focuspause,&set_showfps,&set_timer};
+static const int set_save_max[]={10,10,10,1,1,2,10,1,1, 10,10,4,10,1,1,2,1,1,1,1};
+#define NSAVE ((int)(sizeof set_save/sizeof set_save[0]))
+static void settings_save(void){ char p[600]; data_path("settings",p,sizeof p); FILE*f=fopen(p,"w"); if(!f) return;
+  for(int i=0;i<NSAVE;i++) fprintf(f,"%d ",*set_save[i]); for(int i=0;i<NBIND;i++) fprintf(f,"%d %d ",binds[i][0],binds[i][1]); fprintf(f,"\n"); fclose(f); }
+static void settings_load(void){ char p[600]; data_path("settings",p,sizeof p); FILE*f=fopen(p,"r"); binds_reset();
+  if(f){ int v; for(int i=0;i<NSAVE && fscanf(f,"%d",&v)==1;i++) *set_save[i]=clampi(v,0,set_save_max[i]);
+    int b[NBIND][2], ok=1; for(int i=0;i<NBIND&&ok;i++) ok=fscanf(f,"%d %d",&b[i][0],&b[i][1])==2; if(ok){ for(int i=0;i<NBIND;i++) for(int s=0;s<2;s++) binds[i][s]=clampi(b[i][s],0,255); }
+    fclose(f); }
+  settings_apply(); if(set_winmode) plat_winmode(set_winmode); }
+static void winmode_set(int m){ set_winmode=m; plat_winmode(m); settings_save(); }
+static void winmode_f11(void){ winmode_set(set_winmode?0:1); } /* F11: window <-> borderless */
+static const int fps_vals[5]={60,120,144,240,0};
+static double fps_target(void){ return fps_vals[set_fps]?1.0/fps_vals[set_fps]:0; } /* platform frame limiter; 0 = unlimited */
+static void settings_open(int ret){ set_ret=ret; set_sel=0; bind_wait=-1; g.state=ST_SETTINGS; }
+/* ---------- keyboard: platforms send key codes here; menus see the fixed keys, gameplay sees the rebound ones ---------- */
+static int raw_key(int kc){
+  if(kc>='0'&&kc<='9') return kc=='0'?K_0:K_1+(kc-'1');
+  switch(kc){ case 'W': return K_W; case 'A': return K_A; case 'S': return K_S; case 'D': return K_D; case KC_UP: return K_UP; case KC_DOWN: return K_DOWN; case KC_LEFT: return K_LEFT; case KC_RIGHT: return K_RIGHT;
+    case KC_SPACE: return K_SPACE; case KC_SHIFT: return K_SHIFT; case KC_ESC: return K_ESC; case KC_ENTER: return K_ENTER; case 'R': return K_R; case 'Q': return K_Q; case 'E': return K_E; case 'F': return K_F; case 'G': return K_G;
+    case 'O': return K_O; case KC_TAB: return K_TAB; case 'P': return K_P; case 'M': return K_M; case KC_F2: return K_F2; case KC_F11: return K_F11; case KC_LBR: case 'Z': return K_LBR; case KC_RBR: case 'X': return K_RBR; case 'V': return K_V; case 'C': return K_C; }
+  return -1;
+}
+static int bindable(int k){ for(int i=0;i<NBIND;i++) if(bind_k[i]==k) return 1; return k==K_SHIFT||k==K_C; } /* SHIFT and C are the default second keys of DASH and KICK */
+static void key_event(int kc,int down){
+  int r=raw_key(kc);
+  if(bind_wait>=0){ if(!down || (r>=0 && in.down[r])) return; /* ignore key-up and the autorepeat of the key that opened the prompt */
+    if(kc!=KC_ESC && kc!=KC_F11){ for(int i=0;i<NBIND;i++) for(int s=0;s<2;s++) if(binds[i][s]==kc) binds[i][s]=0; binds[bind_wait][0]=kc; binds[bind_wait][1]=0; settings_save(); snd(S_PICKUP,0.8f,0,1); }
+    bind_wait=-1; return; }
+  if(!down){ if(r>=0) in.down[r]=0; for(int i=0;i<NBIND;i++) for(int s=0;s<2;s++) if(binds[i][s]==kc) in.down[bind_k[i]]=0; return; }
+  int k=r;
+  if(g.state==ST_PLAY){ k=-1; for(int i=0;i<NBIND&&k<0;i++) if(binds[i][0]==kc||binds[i][1]==kc) k=bind_k[i]; if(k<0 && r>=0 && !bindable(r)) k=r; }
+  if(k<0) return;
+  if(!in.down[k]){ in.pressed[k]=1; if(k==K_F11) winmode_f11(); } in.down[k]=1;
+}
+static void kc_name(int kc,char*b,int n){
+  if((kc>='A'&&kc<='Z')||(kc>='0'&&kc<='9')){ snprintf(b,n,"%c",kc); return; }
+  if(kc>=KC_F1&&kc<=KC_F1+11){ snprintf(b,n,"F%d",kc-KC_F1+1); return; }
+  const char*s="?"; switch(kc){ case 0: s="-"; break; case KC_SPACE: s="SPACE"; break; case KC_SHIFT: s="SHIFT"; break; case KC_CTRL: s="CTRL"; break; case KC_ALT: s="ALT"; break; case KC_TAB: s="TAB"; break;
+    case KC_ENTER: s="ENTER"; break; case KC_BACK: s="BACKSPACE"; break; case KC_UP: s="UP"; break; case KC_DOWN: s="DOWN"; break; case KC_LEFT: s="LEFT"; break; case KC_RIGHT: s="RIGHT"; break;
+    case KC_LBR: s="["; break; case KC_RBR: s="]"; break; case 0xBA: s=";"; break; case 0xBB: s="="; break; case 0xBC: s=","; break; case 0xBD: s="-"; break; case 0xBE: s="."; break; case 0xBF: s="/"; break; case 0xC0: s="`"; break; case 0xDC: s="\\"; break; case 0xDE: s="'"; break; }
+  snprintf(b,n,"%s",s);
+}
+/* ---------- settings screen: four tabs of table-driven items ---------- */
+enum { SI_BAR, SI_TOG, SI_NTOG, SI_OPT, SI_BIND, SI_RESET, SI_BACK };
+typedef struct { const char*name; int type; int *v; int n; const char*const*opt; } SItem;
+static const char*const o_win[3]={"WINDOWED","BORDERLESS","FULLSCREEN"}, *const o_fps[5]={"60","120","144","240","UNLIMITED"}, *const o_aim[3]={"OFF","LOW","HIGH"};
+static const SItem si_sound[]={{"MASTER VOLUME",SI_BAR,&set_master},{"MUSIC VOLUME",SI_BAR,&set_music},{"EFFECTS VOLUME",SI_BAR,&set_sfx},{"MUSIC",SI_NTOG,&g.musicoff},{"BACK",SI_BACK}};
+static const SItem si_gfx[]={{"DISPLAY MODE",SI_OPT,&set_winmode,3,o_win},{"FPS LIMIT",SI_OPT,&set_fps,5,o_fps},{"BRIGHTNESS",SI_BAR,&set_bright},{"SCANLINES",SI_TOG,&g.crt},{"CRT CURVE",SI_TOG,&set_curve},
+  {"CHROMATIC ABERRATION",SI_TOG,&set_chroma},{"FILM GRAIN",SI_BAR,&set_grain},{"BLOOM",SI_TOG,&set_bloom},{"SCREEN FLICKER",SI_TOG,&set_flicker},{"BACK",SI_BACK}};
+static const SItem si_game[]={{"SCREEN SHAKE",SI_BAR,&set_shake},{"FLASHES",SI_BAR,&set_flash},{"AIM ASSIST",SI_OPT,&set_aim,3,o_aim},{"LARGE TEXT",SI_TOG,&set_bigtext},{"PAUSE ON FOCUS LOSS",SI_TOG,&set_focuspause},
+  {"SHOW FPS",SI_TOG,&set_showfps},{"RUN TIMER",SI_TOG,&set_timer},{"BACK",SI_BACK}};
+static SItem si_ctl[NBIND+2];
+static const SItem*set_tabs[4]={si_sound,si_gfx,si_game,si_ctl}; static const int set_tabn[4]={5,10,8,NBIND+2};
+static const char*set_tabname[4]={"SOUND","GRAPHICS","GAME","CONTROLS"};
+static int tab_x(int t){ return SW/2+(t*2-3)*56; }
+static void set_pos(int i,int*x,int*y){ /* label position of item i in the current tab */
+  if(set_tab==3){ if(i<NBIND){ *x=i<8?36:264; *y=70+(i%8)*18; } else { *x=-1; *y=70+8*18+4+(i-NBIND)*18; } return; }
+  int n=set_tabn[set_tab], st=n>8?17:22; *x=90; *y=70+i*st+(set_tabs[set_tab][i].type==SI_BACK?8:0); if(set_tabs[set_tab][i].type==SI_BACK) *x=-1; }
+static void settings_update(float dt){
+  if(set_ret==ST_TITLE){ g.t+=dt; part_update(dt); }
+  if(!si_ctl[0].name){ for(int i=0;i<NBIND;i++) si_ctl[i]=(SItem){bind_names[i],SI_BIND,NULL,i}; si_ctl[NBIND]=(SItem){"RESET TO DEFAULTS",SI_RESET}; si_ctl[NBIND+1]=(SItem){"BACK",SI_BACK}; }
+  if(bind_wait>=0) return; /* key_event takes the next key */
+  int prev=set_sel, tab=set_tab;
+  if(in.pressed[K_Q]||in.pressed[K_TAB]) set_tab=(set_tab+3)%4; if(in.pressed[K_E]) set_tab=(set_tab+1)%4;
+  for(int t=0;t<4;t++){ int x=tab_x(t); if(in.my>=38&&in.my<58&&in.mx>x-48&&in.mx<x+48&&in.mpress[1]) set_tab=t; }
+  if(set_tab!=tab){ set_sel=0; snd(S_MENU,0.6f,0,1); return; }
+  int n=set_tabn[set_tab];
+  if(in.pressed[K_W]||in.pressed[K_UP]) set_sel=(set_sel+n-1)%n;
+  if(in.pressed[K_S]||in.pressed[K_DOWN]) set_sel=(set_sel+1)%n;
+  for(int i=0;i<n;i++){ int x,y; set_pos(i,&x,&y); int x0=x<0?SW/2-70:x-14, x1=x<0?SW/2+70:(set_tab==3?x+200:SW-60);
+    if(in.my>=y-3&&in.my<y+(set_tab==3?15:16)&&in.mx>=x0&&in.mx<x1){ set_sel=i; if(in.mpress[1]) in.pressed[K_ENTER]=1; } }
+  if(set_sel!=prev) snd(S_MENU,0.5f,0,1);
+  const SItem*it=&set_tabs[set_tab][set_sel];
+  int d=(in.pressed[K_D]||in.pressed[K_RIGHT])-(in.pressed[K_A]||in.pressed[K_LEFT]); if(in.wheel && (it->type==SI_BAR||it->type==SI_OPT)) d=in.wheel>0?1:-1;
+  if(in.pressed[K_ESC]){ snd(S_MENU,0.6f,0,1); g.state=set_ret; return; }
+  int ch=0;
+  switch(it->type){
+    case SI_BAR: if(d){ *it->v=clampi(*it->v+d,0,10); ch=1; } break;
+    case SI_TOG: case SI_NTOG: if(d||in.pressed[K_ENTER]){ *it->v=!*it->v; ch=1; } break;
+    case SI_OPT: if(d||in.pressed[K_ENTER]){ *it->v=(*it->v+(d<0?it->n-1:1))%it->n; ch=1; if(it->v==&set_winmode) plat_winmode(set_winmode); } break;
+    case SI_BIND: if(in.pressed[K_ENTER]){ bind_wait=it->n; snd(S_MENU,0.7f,0,1); } break;
+    case SI_RESET: if(in.pressed[K_ENTER]){ binds_reset(); ch=1; } break;
+    case SI_BACK: if(in.pressed[K_ENTER]){ snd(S_MENU,0.6f,0,1); g.state=set_ret; } break; }
+  if(ch){ settings_apply(); settings_save(); snd(it->type==SI_BAR?S_PICKUP:S_MENU,0.7f,0,1); }
+}
+static void settings_render(void){
+  if(set_ret==ST_TITLE) render_world(0); else { render_world(1); hud(); }
+  blend_rect(&scr,0,0,SW,SH,0x000000,190);
+  text_c(&scr,&fbg,SW/2,16,"SETTINGS",0xD02020,0,2);
+  for(int t=0;t<4;t++){ int x=tab_x(t), on=t==set_tab; if(on) fill_rect(&scr,x-40,56,80,2,0xFF3030); text_c(&scr,&fmd,x,42,set_tabname[t],on?0xFFE080:0x605048,0,1); }
+  for(int i=0;i<set_tabn[set_tab];i++){ const SItem*it=&set_tabs[set_tab][i]; int x,y; set_pos(i,&x,&y); int s=i==set_sel; u32 c=s?0xFFE080:0x907060;
+    if(x<0){ text_c(&scr,&fmd,SW/2,y,it->name,c,0,1); if(s){ int w=text_w(&fmd,it->name,1)/2; text(&scr,&fmd,SW/2-w-14,y,">",0xFF3030,1); text(&scr,&fmd,SW/2+w+6,y,"<",0xFF3030,1); } continue; }
+    text(&scr,&fmd,x,y,it->name,c,1); if(s) text(&scr,&fmd,x-14,y,">",0xFF3030,1);
+    char b[48];
+    switch(it->type){
+      case SI_BAR: { int v=*it->v; for(int k=0;k<10;k++) fill_rect(&scr,250+k*12,y+2,9,9,k<v?(s?0xFF3030:0x902020):0x302020); snprintf(b,sizeof b,"%d",v*10); text(&scr,&fmd,376,y,b,c,1); } break;
+      case SI_TOG: case SI_NTOG: { int on=it->type==SI_TOG?*it->v:!*it->v; text(&scr,&fmd,250,y,on?"ON":"OFF",on?(s?0x60FF80:0x40A050):(s?0xFF6060:0x904040),1); } break;
+      case SI_OPT: snprintf(b,sizeof b,s?"< %s >":"  %s",it->opt[*it->v]); text(&scr,&fmd,236,y,b,c,1); break;
+      case SI_BIND: { int kx=x+118;
+        if(bind_wait==it->n){ if(((int)(g.rt*4))&1) text(&scr,&fmd,kx,y,"PRESS A KEY",0xFF3030,1); }
+        else { char k1[16],k2[16]; kc_name(binds[it->n][0],k1,sizeof k1); kc_name(binds[it->n][1],k2,sizeof k2); if(binds[it->n][1]) snprintf(b,sizeof b,"%s / %s",k1,k2); else snprintf(b,sizeof b,"%s",k1); text(&scr,&fmd,kx,y,b,s?0xFFFFFF:0xC0A080,1); } } break; } }
+  static const char*hint[4]={"Q/E tab   W/S select   A/D or WHEEL change   ESC back   M mutes music","Q/E tab   W/S select   A/D change   ESC back   F11 window/borderless",
+    "Q/E tab   W/S select   A/D change   ESC back","ENTER rebind   ESC cancel   mouse is fixed: LMB fire, RMB kick, WHEEL weapon"};
+  text_c(&scr,&fsm,SW/2,SH-14,hint[set_tab],0xFFE080,0,1);
+}
+/* ---------- screen out, shared by both platform layers: brightness, bloom, flicker, scanlines, CRT curve, chromatic aberration ----------
+   Writes the SW*scale x SH*scale picture at (ox,oy) of a 0xRRGGBB buffer. Bloom, flicker and brightness work on the 480x270 frame;
+   the curve is a per-pixel lookup into it (6 fractional bits), rebuilt only when the window size or the curve setting changes. */
+static u32 stage_px[SW*SH]; static u8 bright_lut[256]; static int bright_for=-1; static u32 fx_rng=0x1234567u;
+#define BW (SW/4)
+#define BH ((SH+3)/4)
+static int bl_r[BW*BH], bl_g[BW*BH], bl_b[BW*BH], bl_t[BW*BH];
+static void bl_blur(int*a){ /* box blur radius 2, horizontal then vertical */
+  for(int y=0;y<BH;y++){ int*r=&a[y*BW]; for(int x=0;x<BW;x++){ int s=0; for(int k=-2;k<=2;k++) s+=r[clampi(x+k,0,BW-1)]; bl_t[y*BW+x]=s/5; } }
+  for(int y=0;y<BH;y++) for(int x=0;x<BW;x++){ int s=0; for(int k=-2;k<=2;k++) s+=bl_t[clampi(y+k,0,BH-1)*BW+x]; a[y*BW+x]=s/5; }
+}
+static void bloom_build(const u32*src){ /* bright parts at quarter size, blurred twice */
+  memset(bl_r,0,sizeof bl_r); memset(bl_g,0,sizeof bl_g); memset(bl_b,0,sizeof bl_b);
+  for(int y=0;y<SH;y++) for(int x=0;x<SW;x++){ u32 c=src[y*SW+x]; int r=CR(c), gg=CG(c), b=CB(c), l=(r*3+gg*6+b)/10-110; if(l<=0) continue; int i=(y>>2)*BW+(x>>2); bl_r[i]+=r*l; bl_g[i]+=gg*l; bl_b[i]+=b*l; }
+  for(int i=0;i<BW*BH;i++){ bl_r[i]>>=11; bl_g[i]>>=11; bl_b[i]>>=11; } /* /(16 pixels * 145 max weight) -> 0..255 */
+  bl_blur(bl_r); bl_blur(bl_g); bl_blur(bl_b); bl_blur(bl_r); bl_blur(bl_g); bl_blur(bl_b);
+}
+static u32 *crt_map=NULL; static int *crt_du=NULL, *crt_vc=NULL, *crt_vr=NULL; static int crt_w=0, crt_h=0, crt_cv=-1;
+static void crt_build(int W,int H){
+  free(crt_map); free(crt_du); free(crt_vc); free(crt_vr);
+  crt_map=malloc((size_t)W*H*4); crt_du=malloc(W*sizeof(int)); crt_vc=malloc(W*sizeof(int)); crt_vr=malloc(H*sizeof(int)); crt_w=W; crt_h=H; crt_cv=set_curve;
+  for(int x=0;x<W;x++){ float nx=(x+0.5f)/W*2-1; crt_du[x]=(int)(nx*0.9f*64); crt_vc[x]=set_curve?(int)(256*(1-0.35f*nx*nx*nx*nx)):256; } /* fringe: 0.9 px at the edges */
+  for(int y=0;y<H;y++){ float ny=(y+0.5f)/H*2-1; crt_vr[y]=set_curve?(int)(256*(1-0.35f*ny*ny*ny*ny)):256; }
+  for(int y=0;y<H;y++){ float ny=(y+0.5f)/H*2-1; for(int x=0;x<W;x++){ float nx=(x+0.5f)/W*2-1, u=nx, v=ny;
+    if(set_curve){ u=nx*(1+0.07f*ny*ny); v=ny*(1+0.10f*nx*nx); }
+    crt_map[y*W+x]=(u<-1||u>1||v<-1||v>1)?0xFFFFFFFFu:(u32)clampi((int)((u+1)*0.5f*SW*64),0,SW*64-1)|((u32)clampi((int)((v+1)*0.5f*SH*64),0,SH*64-1)<<15); } }
+}
+static void screen_blit(u32*dst,int pitch,int scale,int ox,int oy){
+  const u32*src=scr_px;
+  if(set_bright!=5||set_bloom||set_flicker){
+    if(bright_for!=set_bright){ bright_for=set_bright; float gm=1-(set_bright-5)*0.1f; for(int i=0;i<256;i++) bright_lut[i]=(u8)clampi((int)(255*powf(i/255.f,gm)+0.5f),0,255); }
+    if(set_bloom) bloom_build(scr_px);
+    int fl=256, band=-999; if(set_flicker){ fx_rng=fx_rng*1664525u+1013904223u; fl=256-(int)((fx_rng>>24)%9); band=(int)fmodf(g.rt*45.f,SH+80)-40; } /* frame-to-frame dip + a slow rolling bright band */
+    for(int y=0;y<SH;y++){ int rf=fl+(abs(y-band)<16?(16-abs(y-band)):0); const u32*s=&scr_px[y*SW]; u32*o=&stage_px[y*SW];
+      int by=y>>2, fy=(y&3)*64+32, by1=by+1<BH?by+1:by; /* bilinear upsample of the bloom, 8-bit weights */
+      for(int x=0;x<SW;x++){ int r=CR(s[x]), gg=CG(s[x]), b=CB(s[x]);
+        if(set_bloom){ int bx=x>>2, fx=(x&3)*64+32, bx1=bx+1<BW?bx+1:bx; int i00=by*BW+bx, i01=by*BW+bx1, i10=by1*BW+bx, i11=by1*BW+bx1;
+          int w00=(256-fx)*(256-fy)>>8, w01=fx*(256-fy)>>8, w10=(256-fx)*fy>>8, w11=fx*fy>>8;
+          r+=(bl_r[i00]*w00+bl_r[i01]*w01+bl_r[i10]*w10+bl_r[i11]*w11)>>8; gg+=(bl_g[i00]*w00+bl_g[i01]*w01+bl_g[i10]*w10+bl_g[i11]*w11)>>8; b+=(bl_b[i00]*w00+bl_b[i01]*w01+bl_b[i10]*w10+bl_b[i11]*w11)>>8;
+          if(r>255) r=255; if(gg>255) gg=255; if(b>255) b=255; }
+        r=bright_lut[r]; gg=bright_lut[gg]; b=bright_lut[b];
+        if(rf!=256){ r=r*rf>>8; gg=gg*rf>>8; b=b*rf>>8; if(r>255) r=255; if(gg>255) gg=255; if(b>255) b=255; }
+        o[x]=RGB(r,gg,b); } }
+    src=stage_px; }
+  int scan=g.crt && scale>=3;
+  if(!set_curve && !set_chroma){ /* plain integer scale */
+    for(int y=0;y<SH;y++){ const u32*s=&src[y*SW];
+      for(int sy=0;sy<scale;sy++){ u32*row=&dst[(oy+y*scale+sy)*pitch+ox]; int dark=scan&&sy==scale-1;
+        for(int x=0;x<SW;x++){ u32 c=dark?((s[x]>>1)&0x7F7F7F):s[x]; for(int sx=0;sx<scale;sx++) *row++=c; } } }
+    return; }
+  int W=SW*scale, H=SH*scale, thr=64*(scale-1)/scale, st=scale>=4?scale/2:1; /* shortcut: columns computed in groups of scale/2 (2x cheaper at 1080p, invisible at 4x+) */
+  if(W!=crt_w||H!=crt_h||set_curve!=crt_cv) crt_build(W,H);
+  for(int y=0;y<H;y++){ u32*row=&dst[(oy+y)*pitch+ox]; const u32*mp=&crt_map[y*W]; int vr=crt_vr[y];
+    for(int x0=0;x0<W;x0+=st){ int x=x0+st/2; u32 m=mp[x], c=0; if(m==0xFFFFFFFFu) goto put;
+      int u=m&0x7FFF, v=m>>15; const u32*s=&src[(v>>6)*SW]; c=s[u>>6];
+      if(set_chroma){ int d=crt_du[x], ur=clampi(u+d,0,SW*64-1), ub=clampi(u-d,0,SW*64-1); c=(s[ur>>6]&0xFF0000)|(c&0xFF00)|(s[ub>>6]&0xFF); }
+      if(scan && (v&63)>=thr) c=(c>>1)&0x7F7F7F;
+      if(set_curve){ u32 k=(u32)(crt_vc[x]*vr>>8); if(k<256) c=((((c&0xFF00FF)*k)>>8)&0xFF00FF)|((((c&0xFF00)*k)>>8)&0xFF00); } /* packed: 2 muls */
+      put: for(int k=0;k<st;k++) row[x0+k]=c; } }
+}
+/* ---------- FPS counter and run timer overlay ---------- */
+static float fps_acc=0, fps_val=0; static int fps_fr=0;
+static void overlay_update(float dt){ fps_acc+=dt; fps_fr++; if(fps_acc>=0.5f){ fps_val=fps_fr/fps_acc; fps_acc=0; fps_fr=0; } }
+static void overlay_render(void){ char b[32]; int y=20;
+  if(set_timer && (g.state==ST_PLAY||g.state==ST_PAUSE)){ snprintf(b,sizeof b,"%d:%02d.%d",(int)g.gtime/60,(int)g.gtime%60,(int)(g.gtime*10)%10); text_o(&scr,&fsm,SW-8-text_w(&fsm,b,1),y,b,0xFFE080,0,1); y+=set_bigtext?14:9; }
+  if(set_showfps){ snprintf(b,sizeof b,"%d FPS",(int)(fps_val+0.5f)); text_o(&scr,&fsm,SW-8-text_w(&fsm,b,1),y,b,0x80FF80,0,1); }
+}
+/* ---------- difficulty select ---------- */
+static int diff_open(int i){ return i<3 || unlock4; }
+static void diff_update(float dt){
+  g.t+=dt; part_update(dt);
+  int prev=g.diff;
+  if(in.pressed[K_W]||in.pressed[K_UP]) g.diff=(g.diff+NDIFF-1)%NDIFF;
+  if(in.pressed[K_S]||in.pressed[K_DOWN]) g.diff=(g.diff+1)%NDIFF;
+  for(int i=0;i<NDIFF;i++){ int y=50+i*46; if(in.pressed[K_1+i]){ g.diff=i; in.pressed[K_ENTER]=1; }
+    if(in.my>=y&&in.my<y+40&&in.mx>=50&&in.mx<SW-50){ g.diff=i; if(in.mpress[1]) in.pressed[K_ENTER]=1; } }
+  if(g.diff!=prev) snd(S_MENU,0.6f,0,1);
+  if(in.pressed[K_ENTER]||in.pressed[K_SPACE]){
+    if(!diff_open(g.diff)){ snd(S_EMPTY,0.8f,0,0.6f); }
+    else { snd(S_SELECT,1,0,g.diff==0?1.6f:(g.diff==3?0.6f:1)); g.state=ST_CHARSEL; g.act=0; g.sel=0; charsel_next=0; } }
+  if(in.pressed[K_ESC]) title_enter();
+}
+static void draw_pacifier(float x,float y,u32 bg){
+  fill_circle(&scr,x-8,y,5,0xFF80C0); fill_circle(&scr,x-8,y,3,bg);           /* ring */
+  fill_circle(&scr,x-1,y-4,3.5f,0xF8F0F8); fill_circle(&scr,x-1,y+4,3.5f,0xF8F0F8); fill_rect(&scr,(int)x-4,(int)y-4,6,9,0xF8F0F8); /* shield */
+  fill_circle(&scr,x-1,y,1.6f,0xFF80C0);
+  fill_circle(&scr,x+5,y,2.2f,0xF0C890); fill_circle(&scr,x+8,y,3,0xF0C890);  /* teat */
+}
+static void diff_render(void){
+  render_world(0); blend_rect(&scr,0,0,SW,SH,0x000000,170);
+  if(g.diff==0) blend_rect(&scr,0,0,SW,SH,0xFF90C8,70);
+  text_c(&scr,&fbg,SW/2,14,g.diff==0?"AWW, IS THIS TOO SCARY?":"HOW MUCH DO YOU WANT TO BLEED?",g.diff==0?0xFFB0D8:0xD02020,0,1);
+  for(int i=0;i<NDIFF;i++){ const DiffDef*d=&dd[i]; int x=50, y=50+i*46, w=SW-100, h=40; int s=i==g.diff, open=diff_open(i);
+    u32 bg=i==0?(s?0x5A2440:0x2A1420):(open?(s?0x301010:0x101010):0x080808);
+    blend_rect(&scr,x,y,w,h,bg,225); rect_line(&scr,x,y,w,h,s?(i==0?0xFF70B0:0xFF3030):0x404040);
+    float ix=x+20, iy=y+20;
+    if(i==0) draw_pacifier(ix,iy,bg);
+    else if(i==1){ fill_circle(&scr,ix,iy-2,6,0xC8C0B0); fill_rect(&scr,(int)ix-4,(int)iy+2,8,5,0xC8C0B0); fill_circle(&scr,ix-2.5f,iy-2,1.8f,0x101010); fill_circle(&scr,ix+2.5f,iy-2,1.8f,0x101010); }
+    else if(i==2||open){ float pu=0.8f+0.2f*sinf(g.rt*(i==3?9:5)); glow(&scr,ix,iy,(i==3?13:10)*pu,i==3?0xFF1000:0xFF5010,1.2f); fill_circle(&scr,ix,iy,3,0xFFE0A0); }
+    else { fill_rect(&scr,(int)ix-6,(int)iy-1,12,9,0x505058); fill_circle(&scr,ix,iy-3,4,0x505058); fill_circle(&scr,ix,iy-3,2.2f,bg); fill_rect(&scr,(int)ix-1,(int)iy+2,2,3,0x101010); } /* padlock */
+    char k[4]; snprintf(k,sizeof k,"%d",i+1); text(&scr,&fsm,x+w-12,y+4,k,0x806060,1);
+    if(open){ text(&scr,&fmd,x+40,y+6,d->name,s?(i==0?0xFFB0D8:0xFFE080):0xC0B090,1); text(&scr,&fsm,x+40,y+25,d->sub,s?0xD0C0B0:0x807060,1); }
+    else { text(&scr,&fmd,x+40,y+6,"???",0x606060,1); text(&scr,&fsm,x+40,y+25,"BEAT THE GAME ON FUCKING HELL TO OPEN THIS DOOR",0x605050,1); } }
+  text_c(&scr,&fsm,SW/2,SH-14,"W/S or 1-4 + ENTER  or CLICK      ESC back",0xFFE080,0,1);
+}
 static void charsel_update(float dt){
   g.t+=dt; part_update(dt);
   if(in.pressed[K_A]||in.pressed[K_LEFT]){ g.sel=(g.sel+3)%4; snd(S_MENU,0.6f,0,1); }
   if(in.pressed[K_D]||in.pressed[K_RIGHT]){ g.sel=(g.sel+1)%4; snd(S_MENU,0.6f,0,1); }
   for(int i=0;i<4;i++){ int x=12+i*117; if(in.mx>=x&&in.mx<x+108&&in.my>40&&in.my<240){ if(g.sel!=i){ g.sel=i; snd(S_MENU,0.5f,0,1);} if(in.mpress[1]) in.pressed[K_ENTER]=1; } }
   if(in.pressed[K_ENTER]||in.pressed[K_SPACE]){ snd(S_SELECT,1,0,1); int ch=g.act*4+g.sel; if(charsel_next) start_act(ch); else new_game(ch); }
-  if(in.pressed[K_ESC] && !charsel_next) title_enter();
+  if(in.pressed[K_ESC] && !charsel_next){ g.state=ST_DIFF; snd(S_MENU,0.6f,0,1); }
 }
 static void charsel_render(void){
   render_world(0); blend_rect(&scr,0,0,SW,SH,0x000000,170);
@@ -361,7 +594,7 @@ static void perk_render(void){
   render_world(1); post_fx(g.rt,0,0,0,0,0,0); blend_rect(&scr,0,0,SW,SH,0x000000,180);
   text_c(&scr,&fbg,SW/2,20,"LEVEL CLEARED",0x60FF80,0,2);
   char buf[96]; snprintf(buf,sizeof buf,"KILLS %d   TIME %d:%02d   SCORE %ld",g.lvkills,(int)g.lvtime/60,(int)g.lvtime%60,g.score); text_c(&scr,&fsm,SW/2,62,buf,0xE0E0E0,0,1);
-  text_c(&scr,&fmd,SW/2,80,"CHOOSE A GIFT FROM THE DARK",0xC0A0A0,0,1);
+  text_c(&scr,&fmd,SW/2,80,g.diff==0?"PICK A TOY, SWEETIE":"CHOOSE A GIFT FROM THE DARK",g.diff==0?0xFFB0D8:0xC0A0A0,0,1);
   for(int k=0;k<3;k++){ int x=40+k*140, y=100; int s=k==g.sel; const PerkDef*p=&pd[g.perk_choices[k]];
     blend_rect(&scr,x,y,120,100,s?0x401010:0x141010,230); rect_line(&scr,x,y,120,100,s?0xFF4040:0x504040);
     snprintf(buf,sizeof buf,"%d",k+1); text_o(&scr,&fmd,x+6,y+4,buf,0x806060,0,1);
@@ -369,20 +602,25 @@ static void perk_render(void){
   text_c(&scr,&fsm,SW/2,SH-20,"1/2/3, A/D + ENTER, or CLICK",0xFFE080,0,1);
 }
 static void dead_update(float dt){ g.t+=dt*0.3f; part_update(dt*0.3f);
-  if(in.pressed[K_C]||in.pressed[K_SPACE]){ snd(S_SELECT,1,0,1); continue_level(); }
+  if((in.pressed[K_C]||in.pressed[K_SPACE]) && can_continue()){ snd(S_SELECT,1,0,1); continue_level(); }
   else if(in.pressed[K_R]){ snd(S_SELECT,1,0,1); new_game(g.lastch); } else if(in.pressed[K_ENTER]||in.pressed[K_ESC]){ title_enter(); } }
 static void stats_block(int y){
   char buf[96]; int acc=g.shots?g.hits*100/g.shots:0; if(acc>100) acc=100;
-  snprintf(buf,sizeof buf,"REACHED  ACT %d-%d  %s",g.act+1,g.level,g.lname?g.lname:""); text_c(&scr,&fmd,SW/2,y,buf,0xE0D0C0,0,1);
+  snprintf(buf,sizeof buf,"REACHED  ACT %d-%d  %s  -  %s",g.act+1,g.level,g.lname?g.lname:"",dd[g.diff].name); text_c(&scr,&fmd,SW/2,y,buf,0xE0D0C0,0,1);
   snprintf(buf,sizeof buf,"KILLS %d    BEST COMBO %d    ACCURACY %d%%",g.total_kills,g.best_combo,acc); text_c(&scr,&fsm,SW/2,y+18,buf,0xC0B0A0,0,1);
   snprintf(buf,sizeof buf,"TIME %d:%02d    SCORE %ld    BEST %ld",(int)g.gtime/60,(int)g.gtime%60,g.score,g.hiscore); text_c(&scr,&fsm,SW/2,y+30,buf,0xFFE080,0,1);
 }
 static void dead_render(void){
   render_world(0); post_fx(g.rt,0.4f,1,g.hell,0,1,0); draw_screen_blood(); blend_rect(&scr,0,0,SW,SH,0x200000,120);
-  text_c(&scr,&fbg,SW/2,60,"YOU DIED",0xD01010,0x000000,4);
+  text_c(&scr,&fbg,SW/2,60,g.diff==0?"NAP TIME":"YOU DIED",g.diff==0?0xFF80C0:0xD01010,0x000000,4);
   stats_block(140);
-  { char b[64]; snprintf(b,sizeof b,"C / SPACE  RETRY FROM CHECKPOINT %d-%d",ck_g.act+1,ck_g.level); text_c(&scr,&fmd,SW/2,SH-50,b,0xFFE080,0,1); }
-  text_c(&scr,&fsm,SW/2,SH-32,"checkpoints every 4 levels - score and gear as when you reached it",0x907070,0,1);
+  { char b[80]; if(can_continue()){ snprintf(b,sizeof b,"C / SPACE  RETRY FROM CHECKPOINT %d-%d",ck_g.act+1,ck_g.level); text_c(&scr,&fmd,SW/2,SH-50,b,0xFFE080,0,1); }
+    else text_c(&scr,&fmd,SW/2,SH-50,"NO RETRIES LEFT. START OVER, SINNER.",0xFF4040,0,1);
+    if(DF->ckact) snprintf(b,sizeof b,"checkpoints only at the start of an act - you were warned");
+    else if(DF->cont>=0) snprintf(b,sizeof b,"retries left this act: %d - checkpoints every 4 levels",DF->cont-continues>0?DF->cont-continues:0);
+    else if(g.diff==0) snprintf(b,sizeof b,"don't cry, sweetie - you can try again as many times as you like");
+    else snprintf(b,sizeof b,"checkpoints every 4 levels - score and gear as when you reached it");
+    text_c(&scr,&fsm,SW/2,SH-32,b,g.diff==0?0xE090B8:0x907070,0,1); }
   text_c(&scr,&fmd,SW/2,SH-18,"R  NEW RUN        ENTER  MENU",0xFFFFFF,0,1);
 }
 static void win_update(float dt){ g.t+=dt; part_update(dt);
@@ -438,14 +676,16 @@ static void slots_render(void){
 
 /* ---------- dispatch ---------- */
 static void game_update(float dt){
-  g.rt+=dt;
-  if(in.pressed[K_M]){ g.musicoff=!g.musicoff; music_vol=g.musicoff?0:0.62f; }
+  g.rt+=dt; overlay_update(dt);
+  if(in.pressed[K_M]){ g.musicoff=!g.musicoff; settings_apply(); settings_save(); }
   switch(g.state){
     case ST_TITLE: title_update(dt); break;
     case ST_HELP: if(in.pressed[K_ENTER]||in.pressed[K_ESC]||in.mpress[1]) g.state=ST_TITLE; part_update(dt); break;
     case ST_CHARSEL: charsel_update(dt); break;
+    case ST_DIFF: diff_update(dt); break;
+    case ST_SETTINGS: settings_update(dt); break;
     case ST_PLAY: play_update(dt); break;
-    case ST_PAUSE: if(in.pressed[K_ESC]||in.pressed[K_P]) g.state=ST_PLAY; if(in.pressed[K_S]||in.pressed[K_F]) slot_open(1,ST_PAUSE); if(in.pressed[K_Q]) { save_hiscore(); title_enter(); } break;
+    case ST_PAUSE: if(in.pressed[K_ESC]||in.pressed[K_P]) g.state=ST_PLAY; if(in.pressed[K_S]||in.pressed[K_F]) slot_open(1,ST_PAUSE); if(in.pressed[K_O]) settings_open(ST_PAUSE); if(in.pressed[K_Q]) { save_hiscore(); title_enter(); } break;
     case ST_SLOTS: slots_update(dt); break;
     case ST_PERK: perk_update(dt); break;
     case ST_LOADOUT: loadout_update(dt); break;
@@ -459,12 +699,14 @@ static void game_render(void){
     case ST_TITLE: title_render(); break;
     case ST_HELP: help_render(); break;
     case ST_CHARSEL: charsel_render(); break;
+    case ST_DIFF: diff_render(); break;
+    case ST_SETTINGS: settings_render(); break;
     case ST_PLAY: case ST_PAUSE: {
       render_world(1);
       float lowhp=P.alive?clampf(1-P.hp/(P.maxhp*0.35f),0,1):0;
-      post_fx(g.rt,clampf(g.redflash,0,1),lowhp,g.hell>0.6f?(g.hell-0.6f)*2:0,(g.slowmo>0&&P.alive)?0.6f:0,g.redflash>0.25f?2:(g.shake>8?1:0),(PMECH==2&&P.abil_t>0)?0.5f:0);
+      post_fx(g.rt,clampf(g.redflash,0,1)*set_flash/10.f,lowhp,g.hell>0.6f?(g.hell-0.6f)*2:0,(g.slowmo>0&&P.alive)?0.6f:0,set_flash<5?0:(g.redflash>0.25f?2:(g.shake*set_shake/10.f>8?1:0)),(PMECH==2&&P.abil_t>0)?0.5f:0);
       draw_screen_blood(); hud();
-      if(g.state==ST_PAUSE){ blend_rect(&scr,0,0,SW,SH,0x000000,160); text_c(&scr,&fbg,SW/2,SH/2-30,"PAUSED",0xFFFFFF,0,3); text_c(&scr,&fsm,SW/2,SH/2+20,"ESC resume     S save game     Q quit to menu",0xC0C0C0,0,1); }
+      if(g.state==ST_PAUSE){ blend_rect(&scr,0,0,SW,SH,0x000000,160); text_c(&scr,&fbg,SW/2,SH/2-30,"PAUSED",0xFFFFFF,0,3); text_c(&scr,&fsm,SW/2,SH/2-44,DF->name,g.diff==0?0xFF90C8:0xC04040,0,1); text_c(&scr,&fsm,SW/2,SH/2+20,"ESC resume    S save game    O settings    Q quit to menu",0xC0C0C0,0,1); }
       else crosshair(P.reload_t>0);
       break; }
     case ST_PERK: perk_render(); break;
@@ -474,5 +716,6 @@ static void game_render(void){
     case ST_WIN: win_render(); break;
     case ST_ACTCLEAR: actclear_render(); break;
   }
+  overlay_render();
   if(g.state!=ST_PLAY){ int x=in.mx, y=in.my; fill_rect(&scr,x-1,y-1,3,3,0x000000); pset(&scr,x,y,0xFFFFFF); line(&scr,x,y,x+5,y+3,0xFFFFFF); line(&scr,x,y,x+2,y+5,0xFFFFFF); }
 }

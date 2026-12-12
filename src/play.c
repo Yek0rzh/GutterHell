@@ -4,11 +4,15 @@ static int mouse_wy(void){ return (int)(g.camy+in.my); }
 static void player_update(float dt){
   if(!P.alive){ P.deadt+=dt; return; }
   P.firecd-=dt; P.dash_cd-=dt; P.inv-=dt; P.kick_cd-=dt; P.kick_t-=dt; P.abil_cd-=dt; P.hurt-=dt; P.muzzle-=dt; P.recoil=fmaxf(0,P.recoil-dt*2.5f);
-  if(P.abil_t>0){ P.abil_t-=dt; }
+  if(P.abil_t>0){ P.abil_t-=dt; } if(P.ar_buff>0) P.ar_buff-=dt;
   if(P.reload_t>0){ P.reload_t-=dt; if(P.reload_t<=0){ P.reload_t=0; finish_reload(); } }
   float ix=(float)((in.down[K_D]||in.down[K_RIGHT])-(in.down[K_A]||in.down[K_LEFT])), iy=(float)((in.down[K_S]||in.down[K_DOWN])-(in.down[K_W]||in.down[K_UP]));
   float il=sqrtf(ix*ix+iy*iy); if(il>0){ ix/=il; iy/=il; }
   P.ang=atan2f(mouse_wy()-P.y,mouse_wx()-P.x);
+  if(set_aim){ float cone=set_aim==1?0.10f:0.21f, md=dist(P.x,P.y,mouse_wx(),mouse_wy()), best=cone, ba=P.ang; /* aim assist: snap to the foe nearest the aim line, within 6/12 degrees */
+    for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive||e->spawn>0) continue; float d=dist(P.x,P.y,e->x,e->y); if(d>fmaxf(md+40,90)||d>300) continue;
+      float a=atan2f(e->y-P.y,e->x-P.x), da=fabsf(remainderf(a-P.ang,6.2831853f)); if(da<best && los(P.x,P.y,e->x,e->y)){ best=da; ba=a; } }
+    P.ang+=remainderf(ba-P.ang,6.2831853f)*(set_aim==1?0.5f:1.0f); }
   int firing=in.mb[1];
   float spd=P.speed*P.m_speed; if(PMECH==2&&P.abil_t>0) spd*=1.15f; if(P.cur==W_MINIGUN&&firing) spd*=0.62f; if(P.cur==W_CHAINSAW&&firing) spd*=0.85f;
   if(tile_at(P.x,P.y)==T_SLUDGE) spd*=0.6f;
@@ -24,7 +28,7 @@ static void player_update(float dt){
   move_ent(&P.x,&P.y,P.vx*dt,P.vy*dt,5,0);
   if(il>0||P.dash_t>0) P.anim+=sqrtf(P.vx*P.vx+P.vy*P.vy)*dt*0.22f;
   if((in.pressed[K_SPACE]||in.pressed[K_SHIFT]) && P.dash_cd<=0){ float dx=ix, dy=iy; if(il==0){ dx=cosf(P.ang); dy=sinf(P.ang); }
-    P.dashx=dx; P.dashy=dy; P.dash_t=0.16f*P.m_dashlen; { float dcd=fmaxf(0.6f*P.m_dash,0.32f); P.dash_cd=dcd; P.inv=fmaxf(P.inv,fminf(0.22f*P.m_dashlen,dcd*0.55f)); } /* i-frames never cover more than 55% of the cooldown: dash spam can't make you immortal */ snd(S_DASH,0.6f,0,1); }
+    P.dashx=dx; P.dashy=dy; P.pdash=0; P.dash_t=0.16f*P.m_dashlen; { float dcd=fmaxf(0.6f*P.m_dash,0.32f); P.dash_cd=dcd; P.inv=fmaxf(P.inv,fminf(0.22f*P.m_dashlen,dcd*0.55f)); } /* i-frames never cover more than 55% of the cooldown: dash spam can't make you immortal */ snd(S_DASH,0.6f,0,1); }
   if(in.wheel) cycle_weapon(in.wheel>0?-1:1);
   if(in.pressed[K_Q]) cycle_weapon(-1); if(in.pressed[K_E]) cycle_weapon(1);
   if(in.pressed[K_TAB]) switch_weapon(P.lastw);
@@ -44,23 +48,33 @@ static void player_update(float dt){
     if(P.m_magnet>1){ float d=dist(k->x,k->y,P.x,P.y); if(d<45*P.m_magnet && d>1 && k->type!=PK_WEAPON){ k->x+=(P.x-k->x)/d*160*dt; k->y+=(P.y-k->y)/d*160*dt; } }
     if(sqr(k->x-P.x)+sqr(k->y-P.y)>14*14) continue;
     switch(k->type){
-      case PK_HEALTH: case PK_BIGHEALTH: if(P.hp>=P.maxhp) continue; P.hp=fminf(P.maxhp,P.hp+(k->type==PK_BIGHEALTH?60:25)*P.m_heal); add_ftext(k->x,k->y,"+HEALTH",0xFF6060); snd(S_PICKUP,0.7f,0,1); break;
+      case PK_HEALTH: case PK_BIGHEALTH: if(P.hp>=P.maxhp) continue; P.hp=fminf(P.maxhp,P.hp+(k->type==PK_BIGHEALTH?60:25)*P.m_heal*DF->heal); add_ftext(k->x,k->y,"+HEALTH",0xFF6060); snd(S_PICKUP,0.7f,0,1); break;
       case PK_ARMOR: if(P.armor>=100) continue; P.armor=fminf(100,P.armor+50); add_ftext(k->x,k->y,"+ARMOR",0x60A0FF); snd(S_PICKUP,0.7f,0,0.9f); break;
       case PK_AMMO: for(int w=1;w<NW;w++) if(P.have[w]) P.ammo[w]=clampi(P.ammo[w]+(int)(maxammo(w)*(w==P.cur?0.35f:0.2f)),0,maxammo(w)); add_ftext(k->x,k->y,"+AMMO",0xFFD060); snd(S_PICKUP,0.7f,0,1.1f); break;
       case PK_GRENADE: if(P.grenades>=6) continue; P.grenades=clampi(P.grenades+2,0,6); add_ftext(k->x,k->y,"+GRENADES",0x80FF40); snd(S_PICKUP,0.7f,0,1.2f); break;
       case PK_WEAPON: give_weapon_v(k->sub,k->var,k->paint,1); add_ftext(k->x,k->y,wvars[k->sub][k->var].name,0xFFE080); snd(S_WPICKUP,0.8f,0,1); break; }
     k->alive=0; }
 }
+static int player_in_light(void){ /* act III stealth: lamps, fires, static lights or your own gunfire give you away */
+  if(P.firecd>-0.6f) return 1;
+  for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(p->alive && ((p->type==PP_LAMP && p->var>=0 && dist(p->x,p->y,P.x,P.y)<70)||(p->type==PP_FIREBARREL && dist(p->x,p->y,P.x,P.y)<60))) return 1; }
+  for(int i=0;i<MAXHZ;i++){ Hazard*h=&hzs[i]; if(h->alive && h->type==HZ_FIRE && dist(h->x,h->y,P.x,P.y)<h->r*2+16) return 1; }
+  for(int i=0;i<nsls;i++) if(dist(sls[i].x,sls[i].y,P.x,P.y)<sls[i].r*0.6f) return 1;
+  return 0; }
 static void hazards_update(float dt){
   for(int i=0;i<MAXHZ;i++){ Hazard*h=&hzs[i]; if(!h->alive) continue; h->t+=dt;
     if(h->t>=h->life){
       if(h->type==HZ_METEOR){ explosion(h->x,h->y,h->r+6,h->dmg,1); add_hazard(HZ_FIRE,h->x,h->y,12,2,6,1); }
+      if(h->type==HZ_TNT) explosion(h->x,h->y,h->r,h->dmg,2);
+      if(h->type==HZ_ROCK){ spawn_debris(h->x,h->y,16,0x4A4038); spawn_smoke(h->x,h->y,6,0x302820); g.shake+=2; snd_at(S_KICK,h->x,h->y,0.5f); blend_circle(&floorS,h->x,h->y,h->r*0.8f,0x2A2420,200);
+        for(int k=0;k<MAXE;k++){ Ent*e=&ents[k]; if(e->alive && e->spawn<=0 && dist(e->x,e->y,h->x,h->y)<h->r+e->r) hurt_enemy(e,h->dmg,e->x-h->x,e->y-h->y,120,DK_MELEE); }
+        if(P.alive && dist(P.x,P.y,h->x,h->y)<h->r+4) hurt_player(h->dmg*0.6f,h->x,h->y,DK_MELEE); }
       if(h->type==HZ_TENTACLE){ snd_at(S_SPLAT2,h->x,h->y,0.8f); spawn_gibs(h->x,h->y,0,0,B_DARK,LK_SPIDER,60,0,0x8A3A4A,0); g.shake+=3;
         if(dist(h->x,h->y,P.x,P.y)<h->r+5) hurt_player(h->dmg,h->x,h->y,DK_MELEE); }
       h->alive=0; continue; }
     switch(h->type){
       case HZ_FIRE: { if(frnd()<dt*h->r*1.2f) spawn_fire(h->x+frange(-h->r,h->r)*0.7f,h->y+frange(-h->r,h->r)*0.7f,1,6);
-        h->tick-=dt; if(h->tick<=0){ h->tick=0.25f;
+        h->tick-=dt; if(h->tick<=0){ h->tick=0.25f; fire_spread(h->x,h->y,h->r+5,0.22f);
           for(int k=0;k<MAXE;k++){ Ent*e=&ents[k]; if(e->alive && dist(e->x,e->y,h->x,h->y)<h->r+e->r && !fire_immune(e)){ hurt_enemy(e,h->dmg,0,0,0,DK_FIRE); if(e->alive) e->burn=fmaxf(e->burn,1.5f); } }
           if(h->owner!=0 && dist(P.x,P.y,h->x,h->y)<h->r+4) hurt_player(h->dmg*0.6f,h->x,h->y,DK_FIRE); }
         if(irnd(8)==0 && tile_at(h->x,h->y)==T_FLOOR) decal_scorch(h->x+frange(-h->r,h->r)*0.5f,h->y+frange(-h->r,h->r)*0.5f,3); break; }
@@ -91,20 +105,25 @@ static void save_hiscore(void){
   if(g.score<=g.hiscore) return; g.hiscore=g.score;
   char p[600]; data_path("hiscore",p,sizeof p); FILE*f=fopen(p,"w"); if(f){ fprintf(f,"%ld\n",g.hiscore); fclose(f); }
 }
-static void load_hiscore(void){ char p[600]; data_path("hiscore",p,sizeof p); FILE*f=fopen(p,"r"); if(f){ if(fscanf(f,"%ld",&g.hiscore)!=1) g.hiscore=0; fclose(f); } }
+/* unlocks live in their own file, so they survive save format changes: 1 = YOU'LL FUCKING REGRET THIS is open */
+static int unlock4=0;
+static void save_unlocks(void){ char p[600]; data_path("unlocks",p,sizeof p); FILE*f=fopen(p,"w"); if(f){ fprintf(f,"%d\n",unlock4); fclose(f); } }
+static void load_unlocks(void){ char p[600]; data_path("unlocks",p,sizeof p); FILE*f=fopen(p,"r"); if(f){ if(fscanf(f,"%d",&unlock4)!=1) unlock4=0; fclose(f); } }
+static void load_hiscore(void){ char p[600]; data_path("hiscore",p,sizeof p); FILE*f=fopen(p,"r"); if(f){ if(fscanf(f,"%ld",&g.hiscore)!=1) g.hiscore=0; fclose(f); } load_unlocks(); }
 static void clear_world(void){
   memset(ents,0,sizeof ents); memset(prj,0,sizeof prj); memset(pts,0,sizeof pts); memset(pks,0,sizeof pks); memset(hzs,0,sizeof hzs); memset(fts,0,sizeof fts); memset(beams,0,sizeof beams); memset(sbl,0,sizeof sbl);
 }
 /* checkpoints: a snapshot of the run is taken every 4 levels (levels 1, 5, 9, 13, ...) */
 #define CHECKPOINT_EVERY 4
 static Game ck_g; static Player ck_P; static u32 ck_rng; static int ck_valid=0, continues=0;
+static int can_continue(void){ return DF->cont<0 || continues<DF->cont; }
 static int abs_level(void){ return g.loop*27+g.act*9+g.level; }
-static int is_checkpoint(void){ return (abs_level()-1)%CHECKPOINT_EVERY==0 || g.level==1; }
+static int is_checkpoint(void){ if(DF->ckact) return g.level==1; return (abs_level()-1)%CHECKPOINT_EVERY==0 || g.level==1; }
 static void start_level(void);
 /* save slots: snapshot of the current level's start + the active checkpoint */
 static Game lv_g; static Player lv_P; static u32 lv_rng; static int lv_valid=0;
 #define SAVE_MAGIC 0x47484C31u
-#define SAVE_VERSION 2
+#define SAVE_VERSION 3
 typedef struct { u32 magic, version, size_g, size_p; int ch, level, loop, act; long score; long long when; } SaveHdr;
 static void slot_path(int slot,char*out,int n){ char f[32]; snprintf(f,sizeof f,"slot%d.sav",slot+1); data_path(f,out,n); }
 static int slot_info(int slot,SaveHdr*hd){
@@ -131,7 +150,7 @@ static int load_slot(int slot){
   fclose(f); if(!ok || a.level<1 || a.level>9 || a.act<0 || a.act>=NACT || pa.ch<0 || pa.ch>=NCH) return 0;
   long hs=g.hiscore; int crt=g.crt, mo=g.musicoff;
   ck_g=b; ck_P=pb; ck_rng=rb; ck_valid=cv;
-  g=a; P=pa; g.hiscore=hs; g.crt=crt; g.musicoff=mo; g.lastch=P.ch; rng_s=ra; if(!rng_s) rng_s=1;
+  g=a; P=pa; if(g.diff<0||g.diff>=NDIFF) g.diff=1; g.hiscore=hs; g.crt=crt; g.musicoff=mo; g.lastch=P.ch; rng_s=ra; if(!rng_s) rng_s=1;
   P.alive=1; continues=0; music_set(MUS_SILENT,0);
   start_level(); g.state=ST_PLAY; set_msg("GAME LOADED");
   return 1;
@@ -145,12 +164,12 @@ static void start_level(void){
   level_generate();
   g.lname=level_names[g.act][L-1];
   P.x=g.startx; P.y=g.starty; P.vx=P.vy=0; P.inv=1.5f; P.dash_t=0; P.abil_t=0; P.reload_t=0;
-  int n=26+L*6+g.loop*10; if(n>110) n=110; int sp=0, guard=0;
+  int n=26+L*6+g.loop*10; if(n>110) n=110; n=(int)(n*DF->ecount); int sp=0, guard=0;
   while(sp<n && guard++<500){ int tx,ty; if(!rand_floor(&tx,&ty,13)) break; int type=pick_enemy_type(L);
     int lk=ed[type].look; int gs= (lk==LK_DOG||lk==LK_ZOMBIE||lk==LK_SKULL||lk==LK_CRAWLER||lk==LK_BUG||lk==LK_CHUD)?2+irnd(3):(lk==LK_DEMON||lk==LK_EYE||lk==LK_BRUTE||lk==LK_BEAST||lk==LK_HOG?1:1+irnd(3));
     for(int k=0;k<gs && sp<n;k++){ int ox=tx+irnd(3)-1, oy=ty+irnd(3)-1; if(is_wall(ox,oy)||tile[oy][ox]==T_LAVA){ ox=tx; oy=ty; }
       if(spawn_enemy(type,ox*TS+8.f+frange(-3,3),oy*TS+8.f+frange(-3,3),0)>=0) sp++; } }
-  g.etotal=sp; g.kneed=(int)(sp*0.7f); g.kills=0; g.lvkills=0; g.exit_open=0; g.bossdead=0; g.boss_spawned=0; g.lvtime=0;
+  g.etotal=sp; g.kneed=(int)(sp*DF->kneed); g.kills=0; g.lvkills=0; g.exit_open=0; g.bossdead=0; g.boss_spawned=0; g.lvtime=0;
   int tx,ty;
   for(int k=0;k<3+irnd(3);k++) if(rand_floor(&tx,&ty,5)) spawn_pickup(PK_HEALTH,0,tx*TS+8.f,ty*TS+8.f);
   for(int k=0;k<1+irnd(2);k++) if(rand_floor(&tx,&ty,5)) spawn_pickup(PK_ARMOR,0,tx*TS+8.f,ty*TS+8.f);
@@ -165,12 +184,12 @@ static void start_level(void){
   else if(g.act==1){ g.ambr=lerpf(0.30f,0.30f,h); g.ambg=lerpf(0.32f,0.42f,h); g.ambb=lerpf(0.44f,0.24f,h); }
   else { if(g.gen==GEN_MINE){ g.ambr=0.15f; g.ambg=0.14f; g.ambb=0.15f; } else if(g.gen==GEN_CAVES){ g.ambr=0.12f; g.ambg=0.17f; g.ambb=0.21f; }
     else if(g.gen==GEN_DEEPCITY){ g.ambr=0.15f; g.ambg=0.25f; g.ambb=0.29f; } else { g.ambr=0.32f; g.ambg=0.33f; g.ambb=0.38f; } }
-  g.card_t=2.8f; g.ambush_t=frange(30,40); music_set(MUS_LEVEL,g.act*9+g.level);
+  g.card_t=2.8f; g.ambush_t=frange(DF->amb_lo+2,DF->amb_hi); music_set(MUS_LEVEL,g.act*9+g.level);
   flow_update(); g.camx=P.x-SW/2; g.camy=P.y-SH/2; g.slowmo=0; g.shake=0;
   char b[64]; snprintf(b,sizeof b,"KILL %d TO OPEN THE EXIT",g.kneed); if(g.boss_level) snprintf(b,sizeof b,"SOMETHING WAITS AT THE END..."); if(newck) snprintf(b,sizeof b,"CHECKPOINT REACHED"); set_msg(b); g.msg_t=4;
 }
 static void continue_level(void){
-  if(!ck_valid) return;
+  if(!ck_valid || !can_continue()) return;
   long hs=g.hiscore; int crt=g.crt, mo=g.musicoff, lc=g.lastch;
   g=ck_g; P=ck_P; g.hiscore=hs; g.crt=crt; g.musicoff=mo; g.lastch=lc;
   P.alive=1; if(P.hp<P.maxhp*0.5f) P.hp=P.maxhp*0.5f;
@@ -179,7 +198,7 @@ static void continue_level(void){
 }
 /* start an act with a freshly chosen character: weapons and perks reset, score carries over */
 static void start_act(int ch){
-  g.level=1; g.gen=-1; g.lastch=ch; player_init(ch); start_level(); g.state=ST_PLAY;
+  g.level=1; g.gen=-1; g.lastch=ch; continues=0; player_init(ch); start_level(); g.state=ST_PLAY;
 }
 static void new_game(int ch){
   continues=0;
@@ -187,8 +206,8 @@ static void new_game(int ch){
   start_act(ch);
 }
 static void level_complete(void){
-  snd(S_PORTAL,1,0,1); g.score+=1000*(g.act*9+g.level)*(1+g.loop);
-  if(g.level>=9){ if(g.act<NACT-1){ g.state=ST_ACTCLEAR; g.card_t=0; } else g.state=ST_WIN; save_hiscore(); music_set(MUS_CALM,g.act*9+9); return; }
+  snd(S_PORTAL,1,0,1); g.score+=(long)(1000*(g.act*9+g.level)*(1+g.loop)*DF->score);
+  if(g.level>=9){ if(g.act<NACT-1){ g.state=ST_ACTCLEAR; g.card_t=0; } else { g.state=ST_WIN; if(g.diff>=2 && !unlock4){ unlock4=1; save_unlocks(); } } save_hiscore(); music_set(MUS_CALM,g.act*9+9); return; }
   int used[NPERK]={0}; for(int k=0;k<3;k++){ int p, t=0; do { p=irnd(NPERK); } while((used[p]||(p==12&&P.second_wind)) && t++<100); used[p]=1; g.perk_choices[k]=p; }
   g.sel=0; g.state=ST_PERK; music_set(MUS_CALM,g.level);
 }
@@ -208,6 +227,7 @@ static void play_update(float dt){
   float ts=1; if(g.slowmo>0){ g.slowmo-=dt; ts=P.alive?0.35f:0.45f; }
   float wdt=dt*ts, pdt=(g.slowmo>0&&P.alive)?dt*0.75f:dt;
   g.t+=wdt; g.gtime+=dt; g.lvtime+=dt; noise_cd-=dt;
+  p_sight=(g.act==2 && !player_in_light())?85:200;
   player_update(pdt);
   g.flowt-=dt; if(g.flowt<=0){ g.flowt=0.25f; flow_update();
     int px=(int)(P.x/TS), py=(int)(P.y/TS); for(int y=py-10;y<=py+10;y++) for(int x=px-14;x<=px+14;x++) if(x>=0&&y>=0&&x<MW&&y<MH) seen[y][x]=1; }
@@ -230,7 +250,7 @@ static void play_update(float dt){
   if(g.combo_t>0){ g.combo_t-=dt; if(g.combo_t<=0) g.combo=0; }
   g.shake*=expf(-dt*9); if(g.shake>16) g.shake=16; g.redflash=fmaxf(0,g.redflash-dt*1.5f); g.msg_t-=dt; g.card_t-=dt; g.bosscard-=dt;
   if(!g.boss_level && !g.exit_open && g.kills>=g.kneed){ g.exit_open=1; set_msg("THE EXIT IS OPEN"); snd(S_PORTAL,0.9f,0,1); }
-  if(!g.boss_level || g.bossdead){ g.ambush_t-=dt; if(g.ambush_t<=0 && P.alive){ g.ambush_t=frange(28,40); int n=2+irnd(3)+g.level/4; int type=pick_enemy_type(g.level);
+  if(!g.boss_level || g.bossdead){ g.ambush_t-=dt; if(g.ambush_t<=0 && P.alive){ g.ambush_t=frange(DF->amb_lo,DF->amb_hi); int n=2+irnd(3)+g.level/4; int type=pick_enemy_type(g.level);
       for(int t=0;t<200&&n>0;t++){ int tx=1+irnd(MW-2), ty=1+irnd(MH-2); if(tile[ty][tx]!=T_FLOOR) continue; float x=tx*TS+8.f, y=ty*TS+8.f; float d=dist(x,y,P.x,P.y); if(d<260||d>600) continue;
         if(spawn_enemy(type,x,y,1)>=0) n--; } } }
   if(g.exit_open && P.alive && dist(P.x,P.y,g.exitx,g.exity)<12){ level_complete(); return; }

@@ -34,30 +34,33 @@ static void resize_fb(int w,int h){
   clear_borders=1;
 }
 static void present(HDC dc){
-  int scan=g.crt && scale>=3;
-  for(int y=0;y<SH;y++){ u32*src=&scr_px[y*SW];
-    for(int sy=0;sy<scale;sy++){ int Y=offy+y*scale+sy; if(Y>=fbh) break; u32*row=&fb[Y*fbw+offx]; int dark=scan&&sy==scale-1;
-      for(int x=0;x<SW;x++){ u32 c=dark?((src[x]>>1)&0x7F7F7F):src[x]; for(int sx=0;sx<scale;sx++) *row++=c; } } }
+  if(fbw>=SW*scale && fbh>=SH*scale) screen_blit(fb,fbw,scale,offx,offy); /* window smaller than 480x270: draw nothing */
   BITMAPINFO bi; memset(&bi,0,sizeof bi); bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER); bi.bmiHeader.biWidth=fbw; bi.bmiHeader.biHeight=-fbh; bi.bmiHeader.biPlanes=1; bi.bmiHeader.biBitCount=32; bi.bmiHeader.biCompression=BI_RGB;
   SetDIBitsToDevice(dc,0,0,fbw,fbh,0,0,0,fbh,fb,&bi,DIB_RGB_COLORS); clear_borders=0;
 }
-static int map_vk(WPARAM k){
-  switch(k){ case 'W': return K_W; case 'A': return K_A; case 'S': return K_S; case 'D': return K_D;
-    case VK_UP: return K_UP; case VK_DOWN: return K_DOWN; case VK_LEFT: return K_LEFT; case VK_RIGHT: return K_RIGHT;
-    case VK_SPACE: return K_SPACE; case VK_SHIFT: return K_SHIFT; case VK_ESCAPE: return K_ESC; case VK_RETURN: return K_ENTER;
-    case 'R': return K_R; case 'Q': return K_Q; case 'E': return K_E; case 'F': return K_F; case 'G': return K_G; case VK_TAB: return K_TAB;
-    case 'P': return K_P; case 'M': return K_M; case VK_F2: return K_F2; case VK_F11: return K_F11; case VK_OEM_4: case 'Z': return K_LBR; case VK_OEM_6: case 'X': return K_RBR; case 'V': return K_V; case 'C': return K_C;
-    case '1': return K_1; case '2': return K_2; case '3': return K_3; case '4': return K_4; case '5': return K_5; case '6': return K_6; case '7': return K_7; case '8': return K_8; case '9': return K_9; case '0': return K_0; }
-  return -1;
+/* 0 windowed, 1 borderless (popup over the monitor at desktop res), 2 fullscreen (exclusive: the primary display
+   switches to the biggest mode that is an exact multiple of 480x270, e.g. 1920x1080 - crisp pixels, no black bars) */
+static DEVMODE fsdm; static int fsdm_ok=0;
+static void fs_pick_mode(void){
+  DEVMODE cur; memset(&cur,0,sizeof cur); cur.dmSize=sizeof cur; EnumDisplaySettings(NULL,ENUM_CURRENT_SETTINGS,&cur); fsdm_ok=0;
+  DEVMODE dm; memset(&dm,0,sizeof dm); dm.dmSize=sizeof dm;
+  for(DWORD i=0;EnumDisplaySettings(NULL,i,&dm);i++){ if(dm.dmBitsPerPel!=32||dm.dmPelsWidth%SW||dm.dmPelsHeight!=dm.dmPelsWidth/SW*SH||dm.dmPelsWidth>cur.dmPelsWidth||dm.dmPelsHeight>cur.dmPelsHeight) continue;
+    if(!fsdm_ok||dm.dmPelsWidth>fsdm.dmPelsWidth||(dm.dmPelsWidth==fsdm.dmPelsWidth&&dm.dmDisplayFrequency==cur.dmDisplayFrequency)){ fsdm=dm; fsdm_ok=1; } }
+  if(fsdm_ok){ fsdm.dmFields=DM_BITSPERPEL|DM_PELSWIDTH|DM_PELSHEIGHT|DM_DISPLAYFREQUENCY; if(fsdm.dmPelsWidth==cur.dmPelsWidth&&fsdm.dmPelsHeight==cur.dmPelsHeight) fsdm_ok=0; } /* already native: no switch needed */
 }
-static void toggle_fullscreen(void){
-  DWORD st=GetWindowLong(hwnd,GWL_STYLE);
-  if(!fullscreen){ MONITORINFO mi={sizeof mi};
-    if(GetWindowPlacement(hwnd,&prevpl) && GetMonitorInfo(MonitorFromWindow(hwnd,MONITOR_DEFAULTTOPRIMARY),&mi)){
-      SetWindowLong(hwnd,GWL_STYLE,st&~WS_OVERLAPPEDWINDOW);
-      SetWindowPos(hwnd,HWND_TOP,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_NOOWNERZORDER|SWP_FRAMECHANGED); fullscreen=1; } }
-  else { SetWindowLong(hwnd,GWL_STYLE,st|WS_OVERLAPPEDWINDOW); SetWindowPlacement(hwnd,&prevpl);
-    SetWindowPos(hwnd,NULL,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_FRAMECHANGED); fullscreen=0; }
+static void cover_monitor(int top){ MONITORINFO mi={sizeof mi};
+  HMONITOR mon=fullscreen==2?MonitorFromPoint((POINT){0,0},MONITOR_DEFAULTTOPRIMARY):MonitorFromWindow(hwnd,MONITOR_DEFAULTTOPRIMARY);
+  if(GetMonitorInfo(mon,&mi)) SetWindowPos(hwnd,top?HWND_TOPMOST:HWND_NOTOPMOST,mi.rcMonitor.left,mi.rcMonitor.top,mi.rcMonitor.right-mi.rcMonitor.left,mi.rcMonitor.bottom-mi.rcMonitor.top,SWP_NOOWNERZORDER|SWP_FRAMECHANGED|SWP_SHOWWINDOW); }
+static void plat_winmode(int m){
+  if(m==fullscreen) return;
+  if(fullscreen==2 && fsdm_ok) ChangeDisplaySettings(NULL,0);
+  if(fullscreen==0) GetWindowPlacement(hwnd,&prevpl);
+  fullscreen=m;
+  if(m==0){ SetWindowLong(hwnd,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE); SetWindowPlacement(hwnd,&prevpl);
+    SetWindowPos(hwnd,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER|SWP_FRAMECHANGED); return; }
+  SetWindowLong(hwnd,GWL_STYLE,WS_POPUP|WS_VISIBLE);
+  if(m==2){ fs_pick_mode(); if(fsdm_ok && ChangeDisplaySettings(&fsdm,CDS_FULLSCREEN)!=DISP_CHANGE_SUCCESSFUL) fsdm_ok=0; }
+  cover_monitor(m==2);
 }
 static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
   switch(m){
@@ -65,8 +68,8 @@ static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
     case WM_DESTROY: PostQuitMessage(0); return 0;
     case WM_SIZE: if(LOWORD(l)>0&&HIWORD(l)>0) resize_fb(LOWORD(l),HIWORD(l)); return 0;
     case WM_SETCURSOR: if(LOWORD(l)==HTCLIENT){ SetCursor(NULL); return TRUE; } break;
-    case WM_KEYDOWN: case WM_SYSKEYDOWN: { int k=map_vk(w); { int sc=(l>>16)&0xFF; if(sc==0x1A) k=K_LBR; if(sc==0x1B) k=K_RBR; } if(k>=0){ if(!(l&(1<<30))){ in.pressed[k]=1; if(k==K_F11) toggle_fullscreen(); } in.down[k]=1; } if(w==VK_F10) return 0; break; }
-    case WM_KEYUP: case WM_SYSKEYUP: { int k=map_vk(w); { int sc=(l>>16)&0xFF; if(sc==0x1A) k=K_LBR; if(sc==0x1B) k=K_RBR; } if(k>=0) in.down[k]=0; break; }
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: { int kc=(int)w, sc=(l>>16)&0xFF; if(sc==0x1A) kc=KC_LBR; if(sc==0x1B) kc=KC_RBR; /* [ ] by position on any layout */
+      key_event(kc,m==WM_KEYDOWN||m==WM_SYSKEYDOWN); if(w==VK_F10) return 0; break; }
     case WM_MOUSEMOVE: in.mx=clampi(((short)LOWORD(l)-offx)/scale,0,SW-1); in.my=clampi(((short)HIWORD(l)-offy)/scale,0,SH-1); return 0;
     case WM_LBUTTONDOWN: in.mb[1]=1; in.mpress[1]=1; SetCapture(h); return 0;
     case WM_LBUTTONUP: in.mb[1]=0; ReleaseCapture(); return 0;
@@ -75,7 +78,8 @@ static LRESULT CALLBACK wndproc(HWND h,UINT m,WPARAM w,LPARAM l){
     case WM_MBUTTONDOWN: in.mb[2]=1; in.mpress[2]=1; return 0;
     case WM_MBUTTONUP: in.mb[2]=0; return 0;
     case WM_MOUSEWHEEL: in.wheel+=(short)HIWORD(w)>0?1:-1; return 0;
-    case WM_KILLFOCUS: memset(in.down,0,sizeof in.down); memset(in.mb,0,sizeof in.mb); if(g.state==ST_PLAY) g.state=ST_PAUSE; return 0;
+    case WM_KILLFOCUS: memset(in.down,0,sizeof in.down); memset(in.mb,0,sizeof in.mb); if(g.state==ST_PLAY && set_focuspause) g.state=ST_PAUSE; return 0;
+    case WM_ACTIVATEAPP: if(fullscreen==2 && fsdm_ok){ if(w){ ChangeDisplaySettings(&fsdm,CDS_FULLSCREEN); ShowWindow(h,SW_RESTORE); cover_monitor(1); } else { ChangeDisplaySettings(NULL,0); ShowWindow(h,SW_MINIMIZE); } } break; /* exclusive mode: give the desktop back on alt-tab */
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: { PAINTSTRUCT ps; HDC dc=BeginPaint(h,&ps); clear_borders=1; present(dc); EndPaint(h,&ps); return 0; }
   }
@@ -111,8 +115,8 @@ int WINAPI WinMain(HINSTANCE hi,HINSTANCE hp,LPSTR cmd,int show){
     game_update(dt);
     memset(in.pressed,0,sizeof in.pressed); memset(in.mpress,0,sizeof in.mpress); in.wheel=0;
     game_render(); present(dc);
-    QueryPerformanceCounter(&tn); double el=(double)tn.QuadPart/freq.QuadPart-t; double target=1.0/120; if(el<target) Sleep((DWORD)((target-el)*1000));
+    QueryPerformanceCounter(&tn); double el=(double)tn.QuadPart/freq.QuadPart-t; double target=fps_target(); if(el<target) Sleep((DWORD)((target-el)*1000));
   }
-  save_hiscore(); audio_shutdown(); ReleaseDC(hwnd,dc); timeEndPeriod(1);
+  save_hiscore(); audio_shutdown(); if(fullscreen==2 && fsdm_ok) ChangeDisplaySettings(NULL,0); ReleaseDC(hwnd,dc); timeEndPeriod(1);
   return 0;
 }

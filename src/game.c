@@ -53,18 +53,18 @@ static int pick_loot_variant(int cls){ int n=nvars(cls); if(n<=1) return 0; if(P
 static int spawn_enemy(int type,float x,float y,int alerted){
   for(int i=0;i<MAXE;i++) if(!ents[i].alive){ Ent*e=&ents[i]; memset(e,0,sizeof *e);
     const EnemyDef*d=&ed[type]; e->alive=1; e->type=type; e->x=x; e->y=y; e->r=d->r;
-    float sc=1+g.loop*0.6f+fmaxf(0,g.level-d->lmin)*0.05f; e->hp=e->maxhp=d->hp*sc;
+    float sc=1+g.loop*0.6f+fmaxf(0,g.level-d->lmin)*0.05f; e->hp=e->maxhp=d->hp*sc*DF->ehp;
     e->ang=frnd()*TAU; e->alerted=alerted; e->atkcd=frange(0.6f,1.6f)*d->cd; e->spawn=alerted?0.5f:0; e->think=frnd()*0.2f;
     e->dirx=cosf(e->ang); e->diry=sinf(e->ang); e->wander=0; e->alpha=1;
     e->vs=rnd(); e->faction=d->faction; e->target=-1; e->paint=irnd(NPAINT); e->dmgm=1; e->mw=-1;
-    if(d->wcls>=0){ e->wv=pick_variant(d->wcls); e->dmgm=wvars[d->wcls][e->wv].dmg; }
+    if(d->wcls>=0){ e->wv=pick_variant(d->wcls); if(d->wcls==W_AK && e->wv==V_SVD && d->atk!=A_SNIPER) e->wv=std_var(W_AK,g.act); e->dmgm=wvars[d->wcls][e->wv].dmg; if(e->dmgm>1.5f) e->dmgm=1.3f; } /* only snipers carry the SVD, and its x4 player damage is not given to enemies */
     if(d->melee>=0){ int n=0; while(n<8&&mpools[d->melee][n]>=0) n++; e->mw=mpools[d->melee][irnd(n)]; e->dmgm=mwd[e->mw].dmg; }
     return i; }
   return -1;
 }
 static int spawn_boss(int id,float x,float y){
   for(int i=0;i<MAXE;i++) if(!ents[i].alive){ Ent*e=&ents[i]; memset(e,0,sizeof *e);
-    e->alive=1; e->boss=1; e->type=id; e->x=x; e->y=y; e->r=boss_r[id]; e->hp=e->maxhp=boss_hp[id]*(1+g.loop*0.7f)*(0.9f+g.act*0.1f); e->vs=rnd(); e->target=-1; e->faction=FAC_ENEMY;
+    e->alive=1; e->boss=1; e->type=id; e->x=x; e->y=y; e->r=boss_r[id]; e->hp=e->maxhp=boss_hp[id]*(1+g.loop*0.7f)*(0.9f+g.act*0.1f)*DF->ehp; e->vs=rnd(); e->target=-1; e->faction=FAC_ENEMY;
     e->alerted=1; e->st=2.0f; e->spawn=0.8f; e->ang=atan2f(P.y-y,P.x-x); return i; }
   return -1;
 }
@@ -78,7 +78,7 @@ static void hurt_enemy(Ent*e,float dmg,float dx,float dy,float knock,int kind){
   int super_= e->boss? (e->type!=0&&e->type!=1&&e->type!=5&&e->type!=7&&e->type!=8) : ed[e->type].super_;
   float m=1; int mech=cd[P.ch].mech;
   if(dmg_src_player){ m=P.m_dmg; if(mech==2 && P.abil_t>0) m*=2.0f; if(mech==3 && super_) m*=1.4f; if(kind==DK_HOLY && super_) m*=1.5f;
-    if(P.m_exec>0 && e->hp<e->maxhp*0.3f) m*=1+P.m_exec; if(P.m_berserk>0 && P.hp<P.maxhp*0.4f) m*=1+P.m_berserk; }
+    if(P.ar_buff>0) m*=1.2f; if(P.m_exec>0 && e->hp<e->maxhp*0.3f) m*=1+P.m_exec; if(P.m_berserk>0 && P.hp<P.maxhp*0.4f) m*=1+P.m_berserk; }
   if(kind==DK_FIRE && fire_immune(e)) return;
   if(!e->boss){ m*=ed[e->type].armor;
     if(ed[e->type].shield && (kind==DK_BULLET||kind==DK_PELLET) && e->stun<=0){ float l=sqrtf(dx*dx+dy*dy)+0.01f; if(-(dx*cosf(e->ang)+dy*sinf(e->ang))/l>0.45f){ m*=0.12f; spawn_sparks(e->x+cosf(e->ang)*6,e->y+sinf(e->ang)*6,-dx,-dy,4,0xFFFFFF); if(irnd(3)==0) snd_at(S_RICO,e->x,e->y,0.4f); } } }
@@ -98,14 +98,18 @@ static void kill_enemy(Ent*e,float dx,float dy,int kind,float over){
   int byp=dmg_src_player||e->boss;
   g.kills++; g.lvkills++;
   if(byp){ g.total_kills++; g.combo++; g.combo_t=3.0f*P.m_combo; if(g.combo>g.best_combo) g.best_combo=g.combo;
-    int mult=1+g.combo/4; if(mult>10) mult=10; int sc=(e->boss?8000:d->score)*mult; g.score+=sc;
+    int mult=1+g.combo/4; if(mult>10) mult=10; int sc=(int)((e->boss?8000:d->score)*mult*DF->score); g.score+=sc;
     char buf[28]; if(mult>1) snprintf(buf,sizeof buf,"+%d x%d",sc/mult,mult); else snprintf(buf,sizeof buf,"+%d",sc); add_ftext(e->x,e->y-10,buf,mult>4?0xFF4040:0xFFE080);
     if(P.adren) P.abil_cd-=1.0f*P.adren; }
   float l=sqrtf(dx*dx+dy*dy); if(l<0.01f){ dx=e->x-P.x; dy=e->y-P.y; l=sqrtf(dx*dx+dy*dy)+0.01f; }
   u32 skin=0x8A5A3A, shirt=d?d->c1:0x808080, pants=d?d->c2:0x404040;
   if(d && is_humanlook(look)){ Look L; make_look(d,e->vs,&L); skin=L.skin; shirt=L.shirt; pants=L.pants; }
   if(look==LK_ZOMBIE) skin=0x7A8A6A; if(look==LK_KINGPIN){ shirt=0xE8E4DC; pants=0xD8D4CC; } if(look==LK_BUTCHER){ skin=0xC89878; shirt=0xD8D0C0; }
-  int gib = kind==DK_EXPLO||kind==DK_SAW||kind==DK_RAIL||(kind==DK_PELLET&&over>12)||over>35||look==LK_BLOATER||look==LK_SKULL||e->boss||frnd()<0.15f;
+  /* kill impact: close shotgun kills and high-caliber handgun kills throw the body back */
+  float pd=dist(e->x,e->y,P.x,P.y); int sg=byp&&hit_weap>=0&&is_shotgun(hit_weap), hcal=byp&&!sg&&hit_weap>=0&&is_hical(hit_weap);
+  int blast=(sg&&pd<80)||(hcal&&pd<220);
+  if(blast){ g.hitstop=fmaxf(g.hitstop,0.045f); g.shake+=3; }
+  int gib = kind==DK_EXPLO||kind==DK_SAW||kind==DK_RAIL||(kind==DK_PELLET&&over>12)||(sg&&pd<40)||over>35||look==LK_BLOATER||look==LK_SKULL||e->boss||frnd()<0.15f;
   if(e->boss){ for(int k=0;k<4;k++) spawn_gibs(e->x+frange(-8,8),e->y+frange(-8,8),dx,dy,bt,look,180,skin,shirt,pants);
     decal_blood(e->x,e->y,40,bt,200); g.slowmo=fmaxf(g.slowmo,2.0f); g.shake+=20; g.bossdead=1; g.exit_open=1; snd(S_ROAR,1,0,0.7f); snd(S_GIB,1,0,0.8f);
     set_msg("THE BEAST IS DEAD - FIND THE EXIT"); add_screen_blood(10);
@@ -113,12 +117,15 @@ static void kill_enemy(Ent*e,float dx,float dy,int kind,float over){
     { int w=8+irnd(5); spawn_pickup(PK_WEAPON,w,e->x+20,e->y); for(int i=0;i<MAXPK;i++) if(pks[i].alive&&pks[i].type==PK_WEAPON&&pks[i].x==e->x+20&&pks[i].y==e->y) pks[i].var=pick_loot_variant(w);
       int cw=P.cur; spawn_pickup(PK_WEAPON,cw,e->x-20,e->y); for(int i=0;i<MAXPK;i++) if(pks[i].alive&&pks[i].type==PK_WEAPON&&pks[i].x==e->x-20&&pks[i].y==e->y){ pks[i].var=pick_loot_variant(cw); pks[i].paint=irnd(NPAINT); } }
     for(int i=0;i<MAXE;i++) if(ents[i].alive && dist(ents[i].x,ents[i].y,e->x,e->y)<300) hurt_enemy(&ents[i],9999,ents[i].x-e->x,ents[i].y-e->y,300,DK_EXPLO);
-  } else if(gib){ spawn_gibs(e->x,e->y,dx,dy,bt,look,kind==DK_EXPLO?200:130,skin,shirt,pants); decal_blood(e->x,e->y,12,bt,30); snd_at(S_GIB,e->x,e->y,0.9f);
+  } else if(gib){ spawn_gibs(e->x,e->y,dx,dy,bt,look,kind==DK_EXPLO?200:(sg?190:130),skin,shirt,pants); decal_blood(e->x,e->y,12,bt,30); snd_at(S_GIB,e->x,e->y,0.9f);
     if(g.hitstop<0.025f) g.hitstop=0.025f; if(dist(e->x,e->y,P.x,P.y)<45) add_screen_blood(2+irnd(3));
   } else { int headless= kind==DK_PELLET && frnd()<0.5f; float ang=atan2f(dy,dx)+PI;
-    decal_blood(e->x,e->y,6,bt,12); draw_corpse(&floorS,e->type,e->x+dx/l*4,e->y+dy/l*4,ang,0,0,headless,e->vs);
+    float bo=4; /* how far the body slides; blast kills drag a blood smear and splat on the wall they hit */
+    if(blast){ float ux=dx/l, uy=dy/l, maxd=sg?48:30;
+      for(bo=4;bo<maxd;bo+=3){ float bx=e->x+ux*bo, by=e->y+uy*bo; if(wall_at(bx+ux*5,by+uy*5)){ wall_splat(bx+ux*6,by+uy*6-4,bt,6,30); snd_at(S_SPLAT,bx,by,0.8f); break; } if(((int)bo)%6<3) decal_blood(bx,by,3,bt,6); } }
+    decal_blood(e->x,e->y,6,bt,12); draw_corpse(&floorS,e->type,e->x+dx/l*bo,e->y+dy/l*bo,ang,0,0,headless,e->vs);
     if(headless){ spawn_gib(GIB_HEAD,e->x,e->y,dx,dy,140,skin,bt,1); spawn_blood(e->x,e->y,dx,dy,25,bt,200); }
-    Hazard*h=add_hazard(HZ_POOL,e->x+dx/l*4,e->y+dy/l*4,7+frnd()*7,3+frnd()*2,0,2); if(h) h->bt=bt;
+    Hazard*h=add_hazard(HZ_POOL,e->x+dx/l*bo,e->y+dy/l*bo,7+frnd()*7,3+frnd()*2,0,2); if(h) h->bt=bt;
     spawn_blood(e->x,e->y,dx,dy,14,bt,150); snd_at(irnd(2)?S_SPLAT:S_SPLAT2,e->x,e->y,0.8f); }
   if(!e->boss){
     int human = !d->super_ && look!=LK_DOG; float scav=byp?P.m_scav:1;
@@ -131,12 +138,16 @@ static void kill_enemy(Ent*e,float dx,float dy,int kind,float over){
     if(byp && P.combust && frnd()<0.15f && look!=LK_BLOATER) explosion(e->x,e->y,40,50,0);
   }
   if(byp && P.vamp && P.alive){ P.hp=fminf(P.maxhp,P.hp+2*P.vamp); }
+  /* resource loop: chainsaw kills spill ammo, fire kills give armor shards (executions give health, see try_execute) */
+  if(byp && !e->boss && P.alive){
+    if(hit_weap==W_CHAINSAW) for(int k=0;k<2;k++) spawn_pickup(PK_AMMO,0,e->x+frange(-8,8),e->y+frange(-8,8));
+    if(kind==DK_FIRE && P.armor<100){ P.armor=fminf(100,P.armor+5); add_ftext(e->x,e->y-4,"+5 ARMOR",0x60A0FF); } }
   g.shake+=1.2f;
 }
 
 /* enemy weapons */
 static void e_shoot(Ent*e,int type,float ang,float speed,float dmg,u32 col){
-  Proj*p=fire_proj(type,1,e->x+cosf(ang)*(e->r+3),e->y+sinf(ang)*(e->r+3),ang,speed,dmg*e->dmgm); if(p){ p->col=col; p->fac=e->faction; p->src=(int)(e-ents); }
+  Proj*p=fire_proj(type,1,e->x+cosf(ang)*(e->r+3),e->y+sinf(ang)*(e->r+3),ang,speed*DF->ebspd,dmg*e->dmgm); if(p){ p->col=col; p->fac=e->faction; p->src=(int)(e-ents); }
 }
 static void e_lob(Ent*e,int type,float tx,float ty,float dmg){
   float a=atan2f(ty-e->y,tx-e->x), d=fminf(dist(e->x,e->y,tx,ty),260); float T=type==PR_FRAG?0.62f:0.67f;
@@ -154,6 +165,7 @@ static void ranged_move(Ent*e,const EnemyDef*d,float dx,float dy,float dd,float*
   else { e->t2-=0.016f; if(e->t2<=0){ e->t2=frange(0.8f,2.0f); e->cnt=irnd(2)?1:-1; } *mx=-uy*e->cnt*0.8f; *my=ux*e->cnt*0.8f; }
 }
 static int sf_present=0;
+static float p_sight=200; /* how far an unaware foe spots you; shrinks in the dark of act III (play.c) */
 static void hit_target(Ent*e,float dmg,int kind){
   dmg*=e->dmgm;
   if(e->target>=0 && ents[e->target].alive){ Ent*t=&ents[e->target]; dmg_src_player=0; hurt_enemy(t,dmg,t->x-e->x,t->y-e->y,120,kind); dmg_src_player=1; if(t->alive){ t->target=(int)(e-ents); t->retarget=4; } return; }
@@ -164,16 +176,22 @@ static void choose_target(Ent*e){
   if(e->target>=0 && (!ents[e->target].alive || ents[e->target].spawn>0)) e->target=-1;
   if(!sf_present) { if(e->retarget<=0) e->target=-1; return; }
   if(e->faction==FAC_SF){ float best=P.alive?dist(e->x,e->y,P.x,P.y):1e9f; int bi=-1;
-    for(int i=0;i<MAXE;i++){ Ent*o=&ents[i]; if(!o->alive||o->boss||o->faction==FAC_SF||!ed[o->type].super_) continue; float d=dist(e->x,e->y,o->x,o->y)*0.85f; if(d<best && d<300 && los(e->x,e->y,o->x,o->y)){ best=d; bi=i; } }
+    for(int i=0;i<MAXE;i++){ Ent*o=&ents[i]; if(!o->alive||o->boss||o->faction==FAC_SF||o->spawn>0) continue; float d=dist(e->x,e->y,o->x,o->y)*(ed[o->type].super_?0.85f:1.6f); if(d<best && d<300 && los(e->x,e->y,o->x,o->y)){ best=d; bi=i; } }
     e->target=bi; if(bi>=0) e->alerted=1; }
-  else if(e->retarget<=0) e->target=-1;
+  else if(e->retarget<=0){ e->target=-1; if(e->boss) return; /* mutants turn on soldiers that are much closer than you */
+    float best=P.alive?dist(e->x,e->y,P.x,P.y)*0.6f:1e9f; for(int i=0;i<MAXE;i++){ Ent*o=&ents[i]; if(!o->alive||o->faction!=FAC_SF||o->spawn>0) continue; float d=dist(e->x,e->y,o->x,o->y); if(d<best && d<220 && los(e->x,e->y,o->x,o->y)){ best=d; e->target=i; } }
+    if(e->target>=0) e->alerted=1; }
 }
 static void enemy_update(Ent*e,float dt){
   const EnemyDef*d=&ed[e->type];
   e->retarget-=dt;
   if(e->spawn>0){ e->spawn-=dt*2; if(e->spawn<0) e->spawn=0; return; }
-  e->flash-=dt; if(e->stun>0) e->stun-=dt; e->atkcd-=dt; e->st-=dt;
-  if(e->burn>0){ e->burn-=dt; if(irnd(3)==0) spawn_fire(e->x,e->y,1,8); e->hp-=14*dt; if(e->hp<=0){ kill_enemy(e,0,0,DK_FIRE,0); return; } }
+  e->flash-=dt; if(e->stun>0) e->stun-=dt; e->atkcd-=dt*DF->erate; e->st-=dt;
+  if(e->burn>0 && fire_immune(e)){ e->burn=0; e->heat=0; } /* fire-proof demons no longer take burn ticks */
+  if(e->heat>0) e->heat=fmaxf(0,e->heat-0.8f*dt);
+  if(e->burn>0){ e->burn-=dt; if(irnd(3)==0||frnd()<e->heat*0.15f) spawn_fire(e->x,e->y,1+(int)(e->heat*0.5f),8); e->hp-=(14+7*e->heat)*dt; /* burn stacks: 14/s, up to 56/s at 6 heat */
+    if(e->heat>=4 && frnd()<dt*2) for(int j=0;j<MAXE;j++){ Ent*o=&ents[j]; if(o==e||!o->alive||o->boss||fire_immune(o)) continue; if(dist(o->x,o->y,e->x,e->y)<e->r+o->r+8){ o->heat=fminf(6,o->heat+1); o->burn=fmaxf(o->burn,1.5f+0.4f*o->heat); } }
+    if(e->hp<=0){ kill_enemy(e,0,0,DK_FIRE,0); return; } }
   int ghost = d->look==LK_WRAITH;
   e->think-=dt;
   if(e->think<=0) choose_target(e);
@@ -181,7 +199,7 @@ static void enemy_update(Ent*e,float dt){
   float dx=TX-e->x, dy=TY-e->y, dd=sqrtf(dx*dx+dy*dy)+0.001f;
   if(e->think<=0){ e->think=frange(0.1f,0.22f);
     e->hasLOS = talive && dd<430 && (ghost?dd<260:los(e->x,e->y,TX,TY));
-    if(!e->alerted && P.alive && ((e->hasLOS && dd<200) || dd<50 || (ghost&&dd<260))){ e->alerted=1; alert_near(e->x,e->y,100);
+    if(!e->alerted && P.alive && ((e->hasLOS && dd<p_sight) || dd<(p_sight<200?32:50) || (ghost&&dd<260))){ e->alerted=1; alert_near(e->x,e->y,100);
       if(d->look==LK_DOG||d->look==LK_HOUND) snd_at(S_BARK,e->x,e->y,0.5f); else if(d->super_ && irnd(2)) snd_at(S_GROWL,e->x,e->y,0.5f); }
     if(e->hasLOS){ e->lx=TX; e->ly=TY; } }
   float speed=d->speed; if(tile_at(e->x,e->y)==T_SLUDGE) speed*=0.6f;
@@ -189,6 +207,7 @@ static void enemy_update(Ent*e,float dt){
   #define CHASE() do{ if((e->hasLOS&&dd<300)||tent){ mx=ux; my=uy; } else if(!flow_dir(e->x,e->y,&mx,&my)){ mx=ux; my=uy; } }while(0)
   if(!talive){ e->alerted=0; }
   if(e->stun>0){ }
+  else if(e->heat>=4 && e->burn>0){ e->t3-=dt; if(e->t3<=0){ e->t3=frange(0.3f,0.6f); float a=frnd()*TAU; e->dirx=cosf(a); e->diry=sinf(a); } mx=e->dirx; my=e->diry; speed*=1.25f; } /* engulfed: panics, runs around, spreads the fire */
   else if(!e->alerted){ e->wander=(int)(e->wander)-0; e->t3-=dt; if(e->t3<=0){ e->t3=frange(1.5f,4); float a=frnd()*TAU; e->dirx=cosf(a); e->diry=sinf(a); if(irnd(3)==0){ e->dirx=e->diry=0; } }
     mx=e->dirx*0.35f; my=e->diry*0.35f; }
   else switch(d->atk){
@@ -284,12 +303,18 @@ static void enemy_update(Ent*e,float dt){
   e->vx+=(tvx-e->vx)*fminf(1,acc*dt); e->vy+=(tvy-e->vy)*fminf(1,acc*dt);
   float kvx=e->vx, kvy=e->vy;
   int hitw=move_ent(&e->x,&e->y,e->vx*dt,e->vy*dt,e->r,ghost);
+  if(e->kickt>0 && tile_at(e->x,e->y)==T_LAVA){ /* kicked into lava / toxic waste / ichor: dead on the spot */
+    static const char*lw[3]={"TOASTED! +100","MELTED! +100","DROWNED! +100"}; int a=clampi(g.act,0,2);
+    if(a==0){ spawn_fire(e->x,e->y,14,10); spawn_smoke(e->x,e->y,8,0x302018); } else spawn_mist(e->x,e->y,12,a==1?B_GREEN:B_DARK);
+    snd_at(S_FLAME,e->x,e->y,0.9f); snd_at(S_SCREAM2,e->x,e->y,0.8f); add_ftext(e->x,e->y-12,lw[a],0xFFA030); g.score+=100;
+    hurt_enemy(e,e->hp+9999,0,0,0,a==0?DK_FIRE:DK_ACID); if(!e->alive) return; }
   if(e->kickt>0){ float ks=sqrtf(kvx*kvx+kvy*kvy);
     if(hitw && ks>140){ float ux2=kvx/ks, uy2=kvy/ks; wall_splat(e->x+ux2*e->r,e->y+uy2*e->r-4,ed[e->type].blood,6,30); spawn_blood(e->x,e->y,-ux2,-uy2,10,ed[e->type].blood,120);
       g.shake+=3; snd_at(S_SPLAT,e->x,e->y,0.8f); e->kickt=0; if(hitw&1) e->vx=-e->vx*0.3f; if(hitw&2) e->vy=-e->vy*0.3f; e->stun=fmaxf(e->stun,0.8f);
       hurt_enemy(e,25+ks*0.06f,-ux2,-uy2,0,DK_MELEE); if(!e->alive) return; }
     else if(ks>140) for(int j=0;j<MAXE;j++){ Ent*o=&ents[j]; if(o==e||!o->alive||o->spawn>0) continue; float rr=o->r+e->r; if(sqr(o->x-e->x)+sqr(o->y-e->y)>rr*rr) continue;
-      hurt_enemy(o,18,kvx,kvy,260,DK_MELEE); if(o->alive) o->stun=fmaxf(o->stun,0.5f); hurt_enemy(e,10,-kvx,-kvy,0,DK_MELEE); snd_at(S_KICK,e->x,e->y,0.8f); g.shake+=2; e->kickt=0; e->vx*=0.4f; e->vy*=0.4f; break; }
+      hurt_enemy(o,18,kvx,kvy,260,DK_MELEE); if(o->alive) o->stun=fmaxf(o->stun,0.5f); hurt_enemy(e,10,-kvx,-kvy,0,DK_MELEE);
+      if(o->alive && e->alive && (o->faction==FAC_SF)!=(e->faction==FAC_SF) && !o->boss){ o->target=(int)(e-ents); o->retarget=6; e->target=(int)(o-ents); e->retarget=6; add_ftext(o->x,o->y-14,"PROVOKED!",0xFFD040); g.score+=50; } /* kick a soldier into a mutant (or back): they settle it between themselves */ snd_at(S_KICK,e->x,e->y,0.8f); g.shake+=2; e->kickt=0; e->vx*=0.4f; e->vy*=0.4f; break; }
     if(!e->alive) return; }
   float vs=sqrtf(e->vx*e->vx+e->vy*e->vy);
   if(face_player) e->ang=approach_ang(e->ang,atan2f(dy,dx),10*dt); else if(vs>5) e->ang=approach_ang(e->ang,atan2f(e->vy,e->vx),8*dt);
@@ -429,7 +454,7 @@ static float preload(int w){ return wd[w].reload*pvar(w)->reload*P.m_reload*(PME
 static void give_weapon_v(int w,int var,int paint,int announce){
   if(var<0||var>=nvars(w)) var=0;
   if(!P.have[w]){ P.have[w]=1; P.vhave[w]=1<<var; P.vcur[w]=var; P.vpaint[w]=paint; P.mag[w]=pmag(w); P.ammo[w]=maxammo(w)/2; P.lastw=P.cur; P.cur=w; P.reload_t=0;
-    if(announce) set_msg(wvars[w][var].name); }
+    if(announce) wcard_until=g.rt+1.4f; }
   else if(!(P.vhave[w]&(1<<var))){ P.vhave[w]|=1<<var; P.ammo[w]=clampi(P.ammo[w]+(int)(maxammo(w)*0.4f),0,maxammo(w));
     if(announce){ char b[64]; snprintf(b,sizeof b,"NEW VARIANT: %s  [ ]",wvars[w][var].name); set_msg(b); } }
   else { P.ammo[w]=clampi(P.ammo[w]+(int)(maxammo(w)*0.4f),0,maxammo(w)); }
@@ -440,7 +465,7 @@ static void cycle_variant(int d){
   if(cnt<2){ snd(S_EMPTY,0.4f,0,0.6f); char b[64]; if(n<2) snprintf(b,sizeof b,"%s HAS NO VARIANTS",wd[w].name); else snprintf(b,sizeof b,"1 OF %d %s VARIANTS - FIND MORE",n,wd[w].name); set_msg(b); g.msg_t=1.6f; return; }
   int v=P.vcur[w]; for(int k=1;k<=n;k++){ int nv=((v+d*k)%n+n)%n; if(P.vhave[w]&(1<<nv)){ v=nv; break; } }
   P.vcur[w]=v; int m=pmag(w); if(P.mag[w]>m){ P.ammo[w]+=P.mag[w]-m; P.mag[w]=m; } P.reload_t=0; P.firecd=fmaxf(P.firecd,0.2f);
-  snd(S_RELOAD,0.5f,0,1.2f); add_ftext(P.x,P.y-12,wvars[w][v].name,0xFFE0A0);
+  snd(S_RELOAD,0.5f,0,1.2f); wcard_until=g.rt+1.4f;
 }
 static void player_init(int ch){
   memset(&P,0,sizeof P); const CharDef*c=&cd[ch]; P.ch=ch; P.alive=1; P.maxhp=P.hp=c->hp; P.speed=c->speed; P.armor=0; P.grenades=3;
@@ -461,7 +486,7 @@ static void hurt_player(float dmg,float sx,float sy,int kind){
   if(PMECH==1 && P.abil_t>0) return;
   if(PMECH==2 && P.abil_t>0) dmg*=0.4f;
   if(!dot && P.m_luck>0 && frnd()<P.m_luck){ add_ftext(P.x,P.y-10,"LUCKY!",0x80FF80); P.inv=0.3f; return; }
-  dmg*=(1+g.loop*0.25f);
+  dmg*=(1+g.loop*0.25f)*DF->dmg_in;
   float a=fminf(P.armor,dmg*0.6f); P.armor-=a; dmg-=a;
   P.hp-=dmg; P.hurt=fmaxf(P.hurt,dot?0.12f:0.35f); g.redflash=fmaxf(g.redflash,dot?0.15f:0.4f);
   if(!dot){ P.inv=0.4f; float dx=P.x-sx, dy=P.y-sy, l=sqrtf(dx*dx+dy*dy)+0.01f; P.vx+=dx/l*120; P.vy+=dy/l*120; snd(S_HURT,0.8f,0,frange(0.9f,1.1f)); g.shake+=3+dmg*0.15f;
@@ -470,18 +495,27 @@ static void hurt_player(float dmg,float sx,float sy,int kind){
       for(int i=0;i<MAXE;i++) if(ents[i].alive && dist(ents[i].x,ents[i].y,P.x,P.y)<120) hurt_enemy(&ents[i],80,ents[i].x-P.x,ents[i].y-P.y,400,DK_HOLY); return; }
     P.hp=0; player_die(); }
 }
-static void player_reload(void){
-  int w=P.cur; if(P.reload_t>0||w==W_CHAINSAW) return; if(P.mag[w]>=pmag(w)) return; if(w!=W_PISTOL && P.ammo[w]<=0) return;
-  P.reload_t=preload(w); snd(S_RELOAD,0.6f,0,1);
-}
 static void finish_reload(void){
   int w=P.cur, need=pmag(w)-P.mag[w]; if(w==W_PISTOL){ P.mag[w]=pmag(w); return; }
   int take=need<P.ammo[w]?need:P.ammo[w]; P.mag[w]+=take; P.ammo[w]-=take;
 }
-static void switch_weapon(int w){ if(w<0||w>=NW||!P.have[w]||w==P.cur) return; P.lastw=P.cur; P.cur=w; P.reload_t=0; P.spin=0; P.firecd=fmaxf(P.firecd,0.12f); snd(S_EMPTY,0.6f,0,0.8f); }
+/* active reload: tap R again while the bar is in the green zone - instant reload and +20% damage for 4s. miss it and the gun jams */
+#define AR_LO 0.45f
+#define AR_HI 0.62f
+static void active_reload(void){
+  if(P.ar_tried) return; P.ar_tried=1;
+  float tot=preload(P.cur), prog=1-P.reload_t/tot;
+  if(prog>=AR_LO && prog<=AR_HI){ P.reload_t=0; finish_reload(); P.ar_buff=4.0f; snd(S_RELOAD,0.9f,0,1.5f); add_ftext(P.x,P.y-12,"PERFECT RELOAD",0x60FF60); spawn_ring(P.x,P.y,16,0x60FF60,0.2f); }
+  else { P.reload_t=fminf(tot,P.reload_t+tot*0.35f); snd(S_EMPTY,0.8f,0,0.6f); add_ftext(P.x,P.y-12,"JAMMED",0xFF4040); }
+}
+static void player_reload(void){
+  int w=P.cur; if(w==W_CHAINSAW) return; if(P.reload_t>0){ active_reload(); return; } if(P.mag[w]>=pmag(w)) return; if(w!=W_PISTOL && P.ammo[w]<=0) return;
+  P.reload_t=preload(w); P.ar_tried=0; snd(S_RELOAD,0.6f,0,1);
+}
+static void switch_weapon(int w){ if(w<0||w>=NW||!P.have[w]||w==P.cur) return; P.lastw=P.cur; P.cur=w; wcard_until=g.rt+1.4f; P.reload_t=0; P.spin=0; P.firecd=fmaxf(P.firecd,0.12f); snd(S_EMPTY,0.6f,0,0.8f); }
 static void cycle_weapon(int d){ for(int k=1;k<=NW;k++){ int w=((P.cur+d*k)%NW+NW)%NW; if(P.have[w] && (P.mag[w]>0||P.ammo[w]>0||w==W_PISTOL)){ switch_weapon(w); return; } } }
 static void player_fire(float dt){
-  int w=P.cur; const WeapDef*W=&wd[w]; const WVar*V=pvar(w); float VD=W->dmg*V->dmg;
+  int w=P.cur; const WeapDef*W=&wd[w]; const WVar*V=pvar(w); float VD=W->dmg*V->dmg; int sniper=w==W_AK&&P.vcur[W_AK]==V_SVD;
   float ca=cosf(P.ang), sa=sinf(P.ang); float mx=P.x+ca*11, my=P.y+sa*11;
   if(w==W_CHAINSAW){
     if(P.mag[w]<=0){ if(P.firecd<=0){ snd(S_EMPTY,0.5f,0,1); P.firecd=0.3f; cycle_weapon(1);} return; }
@@ -489,7 +523,7 @@ static void player_fire(float dt){
     if(P.firecd>0) return; P.firecd=0.05f; g.shake+=0.6f;
     for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive||e->spawn>0) continue; float dx=e->x-P.x, dy=e->y-P.y, d=sqrtf(dx*dx+dy*dy); if(d>24+e->r) continue;
       if(fabsf(wrapang(atan2f(dy,dx)-P.ang))>1.0f && d>e->r+4) continue;
-      hurt_enemy(e,VD,dx,dy,W->knock,DK_SAW); e->stun=fmaxf(e->stun,0.15f); g.hits++; spawn_sparks(mx,my,ca,sa,2,0xFFE0A0); if(g.hitstop<0.01f) g.hitstop=0.012f; }
+      hit_weap=W_CHAINSAW; hurt_enemy(e,VD,dx,dy,W->knock,DK_SAW); hit_weap=-1; e->stun=fmaxf(e->stun,0.15f); g.hits++; spawn_sparks(mx,my,ca,sa,2,0xFFE0A0); if(g.hitstop<0.01f) g.hitstop=0.012f; }
     Prop*pp=prop_hit(mx+ca*6,my+sa*6,2); if(pp) damage_prop(pp,6,ca,sa);
     if(noise_cd<=0){ alert_near(P.x,P.y,150); noise_cd=0.3f; }
     return; }
@@ -505,29 +539,53 @@ static void player_fire(float dt){
     add_beam(mx,my,ex,ey,0.35f,3,0x4080FF); spawn_sparks(ex,ey,-ca,-sa,20,0x80C0FF); wall_hole(ex,ey); spawn_flash(ex,ey,30,0x4080FF,0.2f);
   } else {
     float spr=W->spread*V->spread*P.m_spread;
-    for(int k=0;k<W->pellets;k++){ float a=P.ang+frange(-spr,spr)*(W->pellets>1?1.0f:0.6f+P.recoil*0.4f);
-      float sp=W->speed*(W->pellets>1?frange(0.85f,1.1f):1.0f)*(P.m_spread<1&&(W->proj==PR_BULLET||W->proj==PR_PELLET)?1.25f:1.0f);
-      Proj*p=fire_proj(W->proj,0,mx,my,a,sp,VD); if(!p) continue; p->knock=W->knock; p->pierce=W->pierce; p->weap=w; if(W->life>0 && (W->proj==PR_BULLET||W->proj==PR_PELLET)) p->life=W->life;
+    for(int k=0;k<W->pellets;k++){ float a=P.ang+frange(-spr,spr)*(W->pellets>1?1.0f:(is_hical(w)?0.5f:0.6f+P.recoil*0.4f)); /* heavy handguns: recoil never widens the cone */
+      float sp=W->speed*(W->pellets>1?frange(0.85f,1.1f):1.0f)*(P.m_spread<1&&(W->proj==PR_BULLET||W->proj==PR_PELLET)?1.25f:1.0f)*(w==W_PISTOL&&is_hical(w)?1.2f:(sniper?1.6f:1.0f));
+      Proj*p=fire_proj(W->proj,0,mx,my,a,sp,VD); if(!p) continue; p->knock=W->knock; p->pierce=W->pierce+(sniper?2:0); p->weap=w; if(W->life>0 && (W->proj==PR_BULLET||W->proj==PR_PELLET)) p->life=W->life;
       if(W->proj==PR_FLAME){ p->vx+=P.vx*0.5f; p->vy+=P.vy*0.5f; } }
   }
   if(W->proj==PR_BULLET) spawn_shell(P.x+ca*4,P.y+sa*4,P.ang,0); else if(W->proj==PR_PELLET && irnd(2)) spawn_shell(P.x,P.y,P.ang,1);
   if(W->proj==PR_FLAME){ P.flamesnd-=1; if(P.flamesnd<=0){ P.flamesnd=8; snd(S_FLAME,0.5f,0,frange(0.9f,1.1f)); } }
+  else if(sniper) snd(S_SNIPER,0.85f,0,frange(0.97f,1.03f));
+  else if(w==W_PISTOL && is_hical(w)) snd(S_MAGNUM,0.8f,0,frange(1.08f,1.16f)); /* COLT 1911 / SNUB: heavy report, a touch higher than the revolvers */
   else snd(W->snd,0.75f,0,frange(0.94f,1.06f));
   g.shake+=W->shake*0.55f; P.recoil=fminf(1,P.recoil+0.15f); P.vx-=ca*W->knock*0.25f; P.vy-=sa*W->knock*0.25f;
   if(W->proj!=PR_FLAME){ P.muzzle=0.05f; spawn_flash(mx+ca*3,my+sa*3,W->proj==PR_PELLET?50:34,0xFFC070,0.06f); }
   if(noise_cd<=0){ alert_near(P.x,P.y,(W->proj==PR_FLAME?140:280)*(V->supp?0.45f:1.0f)); noise_cd=0.3f; }
 }
+/* executions: a stunned enemy below 35% health dies to a kick - brutal finish, brief invulnerability, heals you */
+static int can_execute(Ent*e){ return e->alive && !e->boss && e->spawn<=0 && e->stun>0 && e->hp<e->maxhp*0.35f; }
+static int try_execute(void){
+  int best=-1; float bd=1e9f;
+  for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!can_execute(e)) continue; float d=dist(e->x,e->y,P.x,P.y); if(d<=e->r+18 && d<bd){ bd=d; best=i; } }
+  if(best<0) return 0;
+  Ent*e=&ents[best]; float dx=e->x-P.x, dy=e->y-P.y;
+  P.kick_t=0.15f; P.kick_cd=0.25f; P.inv=fmaxf(P.inv,0.35f); P.hp=fminf(P.maxhp,P.hp+15*DF->heal*P.m_heal);
+  spawn_ring(e->x,e->y,26,0xFF2020,0.25f); hurt_enemy(e,99999,dx,dy,400,DK_SAW);
+  g.hitstop=fmaxf(g.hitstop,0.12f); g.slowmo=fmaxf(g.slowmo,0.3f); g.shake+=8; add_screen_blood(3);
+  snd(S_GIB,1,0,0.7f); snd(S_KICK,1,0,0.6f); add_ftext(P.x,P.y-14,"EXECUTED! +HP",0xFF4040);
+  return 1;
+}
 static void player_kick(void){
+  if(try_execute()) return;
   P.kick_t=0.15f; P.kick_cd=0.45f*(P.m_kick>1?0.7f:1.0f); snd(S_DASH,0.4f,0,1.5f);
-  float dmg=((PMECH==2&&P.abil_t>0)?70:20)*P.m_kick; int hitany=0; spawn_ring(P.x+cosf(P.ang)*12,P.y+sinf(P.ang)*12,14,0xFFFFFF,0.15f);
+  float dmg=((PMECH==2&&P.abil_t>0)?70:20)*P.m_kick; int hitany=0, perfany=0; spawn_ring(P.x+cosf(P.ang)*12,P.y+sinf(P.ang)*12,14,0xFFFFFF,0.15f);
   for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive||e->spawn>0) continue; float dx=e->x-P.x, dy=e->y-P.y, d=sqrtf(dx*dx+dy*dy); if(d>20+e->r) continue;
     if(d>e->r+6 && fabsf(wrapang(atan2f(dy,dx)-P.ang))>1.1f) continue;
     if(d<e->r+6){ dx=cosf(P.ang); dy=sinf(P.ang); }
+    if(!e->alerted && !e->boss && fabsf(wrapang(atan2f(P.y-e->y,P.x-e->x)-e->ang))>1.9f){ /* unaware and facing away: one silent kick */
+      add_ftext(e->x,e->y-14,"BACKSTAB! +150",0xC0FF60); g.score+=150; snd(S_GIB,0.8f,0,1.2f); hurt_enemy(e,e->hp+9999,dx,dy,0,DK_MELEE); hitany=1; continue; }
     hurt_enemy(e,dmg,dx,dy,0,DK_MELEE); hitany=1;
     if(e->alive){ float l=sqrtf(dx*dx+dy*dy)+0.01f; float pw=e->boss?60:(460*6/fmaxf(6,e->r)); e->vx=dx/l*pw; e->vy=dy/l*pw; e->stun=fmaxf(e->stun,e->boss?0.1f:0.9f); if(!e->boss) e->kickt=0.45f; e->state=0; e->z=0; } }
   for(int i=0;i<MAXPR;i++){ Proj*p=&prj[i]; if(!p->alive||p->owner!=1) continue; float dx=p->x-P.x, dy=p->y-P.y, d=sqrtf(dx*dx+dy*dy); if(d>30) continue;
-    if(fabsf(wrapang(atan2f(dy,dx)-P.ang))>1.2f) continue; float sp=sqrtf(p->vx*p->vx+p->vy*p->vy)*1.4f+80; p->vx=cosf(P.ang)*sp; p->vy=sinf(P.ang)*sp; p->owner=0; p->dmg*=2.5f; p->pierce=0;
-    if(p->type==PR_EBULLET){ p->type=PR_BULLET; p->weap=W_MAGNUM; } if(p->type==PR_EFLAME) p->type=PR_FLAME; spawn_sparks(p->x,p->y,cosf(P.ang),sinf(P.ang),6,0xFFFFFF); hitany=1; add_ftext(p->x,p->y-6,"PARRY!",0x80E0FF); }
+    if(fabsf(wrapang(atan2f(dy,dx)-P.ang))>1.2f) continue;
+    /* perfect parry: the shot was nearly touching you - it goes exactly where you aim, hits much harder and refunds kick + dash */
+    int perf=d<16; float pa=perf?P.ang:P.ang+frange(-0.35f,0.35f);
+    float sp=sqrtf(p->vx*p->vx+p->vy*p->vy)*(perf?2.0f:1.4f)+80; p->vx=cosf(pa)*sp; p->vy=sinf(pa)*sp; p->owner=0; p->dmg*=perf?5.0f:2.5f; p->pierce=perf?2:0;
+    if(p->type==PR_EBULLET){ p->type=PR_BULLET; p->weap=W_MAGNUM; } if(p->type==PR_EFLAME) p->type=PR_FLAME; spawn_sparks(p->x,p->y,cosf(pa),sinf(pa),perf?14:6,perf?0xFFE060:0xFFFFFF); hitany=1;
+    if(perf){ if(!perfany){ add_ftext(p->x,p->y-6,"PERFECT!",0xFFD040); snd(S_RICO,1,0,0.7f); spawn_ring(p->x,p->y,22,0xFFE060,0.2f); } perfany=1; }
+    else add_ftext(p->x,p->y-6,"PARRY!",0x80E0FF); }
+  if(perfany){ P.kick_cd=0; P.dash_cd=0; g.hitstop=fmaxf(g.hitstop,0.08f); g.slowmo=fmaxf(g.slowmo,0.25f); g.combo_t=fmaxf(g.combo_t,3.0f*P.m_combo); }
   Prop*pp=prop_hit(P.x+cosf(P.ang)*12,P.y+sinf(P.ang)*12,3); if(pp){ damage_prop(pp,30,cosf(P.ang),sinf(P.ang)); hitany=1; }
   if(hitany){ snd(S_KICK,0.9f,0,1); g.shake+=3; g.hitstop=fmaxf(g.hitstop,0.04f); }
 }

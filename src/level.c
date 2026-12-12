@@ -30,7 +30,7 @@ static Prop *add_prop(int type,float x,float y,int horiz){
   switch(type){ case PP_BARREL: hp=16; break; case PP_FIREBARREL: hp=40; break;
     case PP_CAR: hw=horiz?15:8; hh=horiz?8:15; hp=220; break; case PP_WRECK: hw=horiz?15:8; hh=horiz?8:15; hp=99999; break;
     case PP_CRATE: hw=hh=7; hp=24; break; case PP_DUMPSTER: hw=horiz?12:7; hh=horiz?7:12; hp=99999; break;
-    case PP_LAMP: hw=hh=2; hp=99999; break; case PP_PILLAR: hw=hh=6; hp=99999; break;
+    case PP_LAMP: hw=hh=2; hp=3; break; case PP_TNT: hw=hh=5; hp=6; break; case PP_PILLAR: hw=hh=6; hp=99999; break;
     case PP_CANDLES: hw=hh=4; hp=99999; solid=0; break; case PP_CAGE: hw=hh=5; hp=60; break;
     case PP_TOTEM: hw=hh=6; hp=120; break; case PP_SOFA: hw=horiz?11:6; hh=horiz?6:11; hp=50; break;
     case PP_HAYBALE: hw=hh=7; hp=30; break; case PP_TRACTOR: hw=horiz?13:8; hh=horiz?8:13; hp=99999; break; case PP_TOXBARREL: hp=16; break;
@@ -310,11 +310,11 @@ static void gen_mine(void){
   for(int k=0;k<34;k++){ int b=irnd(np); int x=px[b], y=py[b]; int dir=irnd(4); int len=6+irnd(16), w=irnd(4)?2:3;
     mine_corridor(x,y,dir,len,w); int dx=dir==0?1:(dir==1?-1:0), dy=dir==2?1:(dir==3?-1:0); int ex=clampi(x+dx*len,2,MW-3), ey=clampi(y+dy*len,2,MH-3);
     if(np<64){ px[np]=ex; py[np]=ey; np++; }
-    if(irnd(4)==0){ int w2=5+irnd(6), h2=4+irnd(5); carve_rect(ex-w2/2,ey-h2/2,w2,h2,F_MINE); for(int i=0;i<2;i++) add_prop(PP_SUPPORT,(ex-w2/2+1+irnd(w2-2))*TS+8.f,(ey-h2/2+1+irnd(h2-2))*TS+8.f,0); } }
+    if(irnd(4)==0){ int w2=5+irnd(6), h2=4+irnd(5); carve_rect(ex-w2/2,ey-h2/2,w2,h2,F_MINE); for(int i=0;i<2;i++) add_prop(PP_SUPPORT,(ex-w2/2+1+irnd(w2-2))*TS+8.f,(ey-h2/2+1+irnd(h2-2))*TS+8.f,0); if(irnd(2)) add_prop(PP_TNT,(ex-w2/2+1+irnd(w2-2))*TS+8.f,(ey-h2/2+1+irnd(h2-2))*TS+8.f,0); } }
   if(g.level>=5){ for(int k=0;k<3;k++){ int x=4+irnd(MW-8), y=4+irnd(MH-8), r=3+irnd(3); for(int j=-r;j<=r;j++) for(int i=-r;i<=r;i++) if(i*i+j*j<=r*r+irnd(3)) set_floor(x+i,y+j,F_ROCK); } }
   for(int y=1;y<MH-1;y++) for(int x=1;x<MW-1;x++) if(tile[y][x]==T_WALL && !is_wall(x,y+1) && (x%6)==0) wst[y][x]=W_TIMBER;
   for(int k=0;k<nrails;k++){ Rect*r=&rails[k]; int hor=r->w>r->h; for(int i=2;i<(hor?r->w:r->h)-2;i+=7+irnd(6)){ float x=hor?(r->x+i)*TS+8.f:(r->x)*TS+16.f, y=hor?(r->y)*TS+16.f:(r->y+i)*TS+8.f;
-      int t=irnd(5); if(t==0) add_prop(PP_MINECART,x,y,hor); else if(t<3){ Prop*p=add_prop(PP_LAMP,hor?x:x+(irnd(2)?-9:9),hor?y+(irnd(2)?-9:9):y,0); if(p) p->var=30+irnd(70); } else if(t==3) add_prop(PP_CRATE,x,y,0); } }
+      int t=irnd(5); if(t==4 && irnd(2)) add_prop(PP_TNT,x,y,0); else if(t==0) add_prop(PP_MINECART,x,y,hor); else if(t<3){ Prop*p=add_prop(PP_LAMP,hor?x:x+(irnd(2)?-9:9),hor?y+(irnd(2)?-9:9):y,0); if(p) p->var=30+irnd(70); } else if(t==3) add_prop(PP_CRATE,x,y,0); } }
   for(int k=0;k<10;k++){ int x=2+irnd(MW-4), y=2+irnd(MH-4); if(tile[y][x]==T_FLOOR) add_prop(irnd(3)?PP_BARREL:PP_FIREBARREL,x*TS+8.f,y*TS+8.f,0); }
   map_border(W_ROCK);
 }
@@ -506,6 +506,28 @@ static void decor_trash(float x,float y){
   else if(r==6){ for(int k=0;k<6;k++) pset(&floorS,(int)(x+frange(-5,5)),(int)(y+frange(-5,5)),RGB(170,150,60)); }
   else { blend_circle(&floorS,x,y,3+frnd()*5,RGB(10,10,10),120); }
 }
+/* one wall tile into wallS: its top and, if open to the south, its front face; lights only on the first bake */
+static void bake_wall_tile(int tx,int ty,u32 s,int lights){ if(tile[ty][tx]!=T_WALL) return; int ws=wst[ty][tx];
+  { int open=0; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) if(!is_wall(tx+i,ty+j)) open=1;
+    if(!open){ for(int py=0;py<TS;py++){ int y=ty*TS-WH+py; if(y<0) continue; for(int px=0;px<TS;px++){ int x=tx*TS+px; wallS.px[y*wallS.w+x]=0xFF000000u|RGB(5,4,6); } } return; } }
+  int nN=is_wall(tx,ty-1), nS=is_wall(tx,ty+1), nE=is_wall(tx+1,ty), nWw=is_wall(tx-1,ty);
+  for(int py=0;py<TS;py++){ int y=ty*TS-WH+py; if(y<0) continue;
+    for(int px=0;px<TS;px++){ int x=tx*TS+px; u32 c=wall_top(ws==W_WINDOW||ws==W_WINDOWD?W_BRICK:ws,x,y,s);
+      if((!nN&&py==0)||(!nWw&&px==0)||(!nE&&px==TS-1)||(!nS&&py==TS-1)) c=RGB(12,10,12);
+      else if((!nN&&py==1)) c=mulc(c,1.25f);
+      wallS.px[y*wallS.w+x]=0xFF000000u|c; } }
+  if(!nS && ty<MH-1) for(int row=0;row<WH;row++){ int y=ty*TS+TS-WH+row; for(int px=0;px<TS;px++){ int x=tx*TS+px; u32 c=wall_front(ws,x,row,y,s);
+      float sh=0.75f+0.25f*(1.0f-(float)row/WH); if(row==WH-1) sh*=0.6f; c=mulc(c,sh);
+      wallS.px[y*wallS.w+x]=0xFF000000u|c; } }
+  if(lights && ws==W_WINDOW && !nS) add_slight(tx*TS+8.f,ty*TS+TS+6.f,46,0.55f,0.42f,0.2f,irnd(12)==0);
+  if(lights && ws==W_OBSIDIAN && !nS && irnd(10)==0) add_slight(tx*TS+8.f,ty*TS+TS+4.f,40,0.6f,0.15f,0.03f,0);
+  if(lights && ws==W_DEEPSTONE && !nS && irnd(14)==0) add_slight(tx*TS+8.f,ty*TS+TS+4.f,36,0.1f,0.45f,0.45f,0);
+}
+/* a wall tile burnt or blown away: becomes floor, wallS around it is redrawn (decals on those walls are lost) */
+static void unwall_tile(int tx,int ty){ if(!inb(tx,ty)||tile[ty][tx]!=T_WALL) return; tile[ty][tx]=T_FLOOR;
+  for(int y=ty*TS-WH;y<ty*TS+TS;y++){ if(y<0) continue; for(int x=tx*TS;x<tx*TS+TS;x++) wallS.px[y*wallS.w+x]=0; }
+  for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) if(inb(tx+i,ty+j)) bake_wall_tile(tx+i,ty+j,lvseed,0);
+  decal_scorch(tx*TS+8.f,ty*TS+8.f,9); }
 static void bake(void){
   u32 s=lvseed;
   floorS.w=MW*TS; floorS.h=MH*TS; wallS.w=MW*TS; wallS.h=MH*TS;
@@ -550,22 +572,7 @@ static void bake(void){
     float x=tx*TS+frnd()*TS, y=ty*TS+frnd()*TS; if(irnd(2)) draw_gib(&floorS,GIB_BONE,x,y,frnd()*TAU,0,B_BONE,1); else draw_gib(&floorS,GIB_SKULL,x,y,frnd()*TAU,0,B_BONE,1); }
   /* walls */
   for(int i=0;i<wallS.w*wallS.h;i++) wallS.px[i]=0;
-  for(int ty=0;ty<MH;ty++) for(int tx=0;tx<MW;tx++){ if(tile[ty][tx]!=T_WALL) continue; int ws=wst[ty][tx];
-    { int open=0; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) if(!is_wall(tx+i,ty+j)) open=1;
-      if(!open){ for(int py=0;py<TS;py++){ int y=ty*TS-WH+py; if(y<0) continue; for(int px=0;px<TS;px++){ int x=tx*TS+px; wallS.px[y*wallS.w+x]=0xFF000000u|RGB(5,4,6); } } continue; } }
-    int nN=is_wall(tx,ty-1), nS=is_wall(tx,ty+1), nE=is_wall(tx+1,ty), nWw=is_wall(tx-1,ty);
-    for(int py=0;py<TS;py++){ int y=ty*TS-WH+py; if(y<0) continue;
-      for(int px=0;px<TS;px++){ int x=tx*TS+px; u32 c=wall_top(ws==W_WINDOW||ws==W_WINDOWD?W_BRICK:ws,x,y,s);
-        if((!nN&&py==0)||(!nWw&&px==0)||(!nE&&px==TS-1)||(!nS&&py==TS-1)) c=RGB(12,10,12);
-        else if((!nN&&py==1)) c=mulc(c,1.25f);
-        wallS.px[y*wallS.w+x]=0xFF000000u|c; } }
-    if(!nS && ty<MH-1) for(int row=0;row<WH;row++){ int y=ty*TS+TS-WH+row; for(int px=0;px<TS;px++){ int x=tx*TS+px; u32 c=wall_front(ws,x,row,y,s);
-        float sh=0.75f+0.25f*(1.0f-(float)row/WH); if(row==WH-1) sh*=0.6f; c=mulc(c,sh);
-        wallS.px[y*wallS.w+x]=0xFF000000u|c; } }
-    if(ws==W_WINDOW && !nS) add_slight(tx*TS+8.f,ty*TS+TS+6.f,46,0.55f,0.42f,0.2f,irnd(12)==0);
-    if(ws==W_OBSIDIAN && !nS && irnd(10)==0) add_slight(tx*TS+8.f,ty*TS+TS+4.f,40,0.6f,0.15f,0.03f,0);
-    if(ws==W_DEEPSTONE && !nS && irnd(14)==0) add_slight(tx*TS+8.f,ty*TS+TS+4.f,36,0.1f,0.45f,0.45f,0);
-  }
+  for(int ty=0;ty<MH;ty++) for(int tx=0;tx<MW;tx++) bake_wall_tile(tx,ty,s,1);
   /* graffiti and neon */
   const char **gl=g.hell>0.45f?graffiti_late:graffiti_early; int gn=g.hell>0.45f?15:19;
   if(g.act==1){ gl=graffiti_rural; gn=14; } if(g.act==2){ gl=graffiti_soviet; gn=14; }

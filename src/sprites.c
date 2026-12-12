@@ -389,6 +389,7 @@ static void draw_prop(Surf*s,Prop*p,float ox,float oy){
     case PP_MILTRUCK: box(s,x0,y0,w,h,0x3A4228); if(hor){ fill_rect(s,x0+2,y0+1,w-12,h-2,0x4A5234); for(int i=x0+4;i<x0+w-12;i+=4) line(s,i,y0+1,i,y0+h-2,0x3A4228); fill_rect(s,x0+w-9,y0+2,6,h-4,0x202830); }
       else { fill_rect(s,x0+1,y0+2,w-2,h-12,0x4A5234); fill_rect(s,x0+2,y0+h-9,w-4,6,0x202830); } break;
     case PP_CRATE: fill_rect(s,(int)(x-7),(int)(y-7),14,14,OUTLINE); fill_rect(s,(int)(x-6),(int)(y-6),12,12,0x8A6232); line(s,x-6,y-6,x+5,y+5,0x5A3A1A); line(s,x+5,y-6,x-6,y+5,0x5A3A1A); rect_line(s,(int)(x-6),(int)(y-6),12,12,0x6A4A22); break;
+    case PP_TNT: fill_rect(s,(int)(x-5),(int)(y-5),10,10,OUTLINE); fill_rect(s,(int)(x-4),(int)(y-4),8,8,0x9A2014); line(s,x-4,y-1,x+3,y-1,0xE0C080); line(s,x-4,y+1,x+3,y+1,0xE0C080); pset(s,(int)x+3,(int)y-6,0xFFD060); break;
     case PP_HAYBALE: fill_circle(s,x,y,7,OUTLINE); fill_circle(s,x,y,6,0xB8A050); ring(s,x,y,4,0.6f,0x8A7838,255,0); ring(s,x,y,2,0.6f,0x8A7838,255,0); break;
     case PP_DUMPSTER: box(s,x0,y0,w,h,0x1E4A2A);
       if(hor) for(int i=4;i<w;i+=6) line(s,x0+i,y0,x0+i,y0+h-1,0x143A20); else for(int i=4;i<h;i+=6) line(s,x0,y0+i,x0+w-1,y0+i,0x143A20); break;

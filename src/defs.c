@@ -3,12 +3,12 @@
 static const WeapDef wd[NW]={
  {"PISTOL",        15, 5.5f, 1, 0.04f, 540, 12, 0.85f, 9999, PR_BULLET, 55, 0, S_PISTOL, 2.0f, 0.9f, 0, 0xFFE080},
  {"SMG",            9, 16,   1, 0.15f, 520, 32, 1.15f, 320,  PR_BULLET, 30, 0, S_UZI,    1.4f, 0.8f, 1, 0xFFD070},
- {"PUMP SHOTGUN",   9, 1.45f,8, 0.30f, 470, 6,  1.5f,  60,   PR_PELLET, 70, 0, S_SHOTGUN,6.0f, 0.45f,1, 0xFFC060},
- {"BREAK-ACTION",  10, 3.2f, 12,0.55f, 430, 2,  1.25f, 50,   PR_PELLET,110, 0, S_SAWED,  9.0f, 0.35f,2, 0xFFB050},
+ {"PUMP SHOTGUN",  11, 1.45f,8, 0.20f, 470, 6,  1.5f,  60,   PR_PELLET, 70, 0, S_SHOTGUN,6.0f, 0.55f,1, 0xFFC060},
+ {"BREAK-ACTION",  14, 3.2f, 10,0.16f, 540, 2,  1.25f, 50,   PR_PELLET,110, 0, S_SAWED,  9.0f, 0.6f, 2, 0xFFB050},
  {"ASSAULT RIFLE", 17, 10,   1, 0.07f, 620, 30, 1.45f, 270,  PR_BULLET, 50, 0, S_RIFLE,  2.6f, 1.0f, 2, 0xFFE090},
- {"REVOLVER",      48, 2.3f, 1, 0.01f, 780, 6,  1.35f, 66,   PR_BULLET,160, 3, S_MAGNUM, 6.5f, 1.1f, 2, 0xFFFFC0},
+ {"REVOLVER",      48, 2.3f, 1, 0.01f,1050, 6,  1.35f, 66,   PR_BULLET,160, 3, S_MAGNUM, 6.5f, 1.1f, 2, 0xFFFFC0},
  {"CHAINSAW",      15, 20,   1, 0,     0,   100,0.0f,  200,  PR_SAW,    40, 0, S_SAW,    1.2f, 0,    2, 0xFF3020},
- {"FLAMETHROWER",   5, 32,   1, 0.20f, 210, 120,1.8f,  480,  PR_FLAME,  10, 1, S_FLAME,  0.6f, 0.5f, 3, 0xFF8020},
+ {"FLAMETHROWER",   6, 32,   1, 0.20f, 210, 120,1.8f,  480,  PR_FLAME,  10, 1, S_FLAME,  0.6f, 0.5f, 3, 0xFF8020},
  {"GRENADE LAUNCHER",90,1.5f,1, 0.03f, 300, 4,  1.9f,  28,   PR_GRENADE,200, 0, S_GLAUNCH,3.0f, 0.95f,3, 0xC0FF60},
  {"MINIGUN",       11, 26,   1, 0.13f, 640, 240,3.0f,  720,  PR_BULLET, 35, 0, S_MINIGUN,1.6f, 0.9f, 4, 0xFFF0A0},
  {"ROCKET LAUNCHER",130,1.0f,1, 0.0f,  200, 1,  1.1f,  20,   PR_ROCKET, 250,0, S_ROCKET, 4.0f, 2.0f, 4, 0xFF9040},
@@ -17,16 +17,17 @@ static const WeapDef wd[NW]={
 };
 /* variants: name dmg rate spread mag reload | light scope supp drum short | barrel-length std(acts bitmask) */
 static const WVar wvars[NW][NVAR]={
- /* PISTOL */ {{"PISTOL",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{"COLT 1911",1.12f,0.9f,0.95f,0.67f,1, 0,0,0,0,0, 1.05f,2},{"MAKAROV PM",0.95f,1.05f,1,0.67f,0.95f, 0,0,0,0,0, 0.9f,4},
+ /* PISTOL */ {{"PISTOL",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{"COLT 1911",1.12f,0.9f,0.6f,0.67f,1, 0,0,0,0,0, 1.05f,2},{"MAKAROV PM",0.95f,1.05f,1,0.67f,0.95f, 0,0,0,0,0, 0.9f,4},
               {"TAC PISTOL",1,1,1,1.25f,1.05f, 1,0,0,0,0, 1.05f,0},{"SILENCED 9MM",0.92f,1,0.9f,1,1, 0,0,1,0,0, 1.4f,0},{"SNUB REVOLVER",1.25f,0.8f,1.2f,0.5f,1.15f, 0,0,0,0,1, 0.7f,0}},
  /* SMG */    {{"UZI",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{"MAC-10",0.9f,1.2f,1.3f,1,0.95f, 0,0,0,0,1, 0.8f,0},{"MP5",1.02f,0.95f,0.75f,0.94f,1, 0,0,0,0,0, 1.15f,2},
               {"MP5 TACTICAL",1.02f,0.95f,0.75f,0.94f,1.05f, 1,0,0,0,0, 1.15f,0},{"PPSH-41",0.95f,1.1f,1.15f,2.2f,1.3f, 0,0,0,1,0, 1.25f,4},{"KEDR",0.92f,1.08f,0.95f,0.94f,0.9f, 0,0,1,0,0, 1.0f,0}},
  /* PUMP */   {{"PUMP SHOTGUN",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{"FIELD PUMP",1.03f,0.95f,0.85f,1,1.05f, 0,0,0,0,0, 1.15f,2},{"TOZ-194",1,1,0.95f,1.17f,1, 0,0,0,0,0, 1.05f,4},
               {"COMBAT SHOTGUN",0.97f,1.05f,1,1.34f,1.1f, 1,0,0,0,0, 1.05f,0},{"SHORT PUMP",1,1.1f,1.25f,0.84f,0.95f, 0,0,0,0,1, 0.8f,0},{NULL}},
- /* BREAK */  {{"SAWED-OFF",1,1,1,1,1, 0,0,0,0,1, 0.7f,1},{"DOUBLE BARREL",1.05f,0.95f,0.7f,1,1.05f, 0,0,0,0,0, 1.2f,2},{"IZH-43",1.02f,1,0.85f,1,1, 0,0,0,0,0, 1.1f,4},
-              {"COACH GUN",1.08f,0.95f,0.9f,1,1.1f, 0,0,0,0,0, 1.0f,0},{"STUB GUN",0.95f,1.08f,1.3f,1,0.9f, 0,0,0,0,1, 0.55f,0},{NULL}},
+ /* BREAK */  {{"SAWED-OFF",1,1,1.4f,1,1, 0,0,0,0,1, 0.7f,1},{"DOUBLE BARREL",1.05f,0.95f,0.7f,1,1.05f, 0,0,0,0,0, 1.2f,2},{"IZH-43",1.02f,1,0.85f,1,1, 0,0,0,0,0, 1.1f,4},
+              {"COACH GUN",1.08f,0.95f,0.9f,1,1.1f, 0,0,0,0,0, 1.0f,0},{"STUB GUN",0.95f,1.08f,1.6f,1,0.9f, 0,0,0,0,1, 0.55f,0},{NULL}},
  /* RIFLE */  {{"AK-47",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{"AKS-74U",0.88f,1.15f,1.35f,1,0.95f, 0,0,0,0,1, 0.7f,0},{"AK + LIGHT",1,1,0.95f,1,1.05f, 1,0,0,0,0, 1.0f,0},
-              {"AKM",1.03f,0.98f,0.92f,1,1, 0,0,0,0,0, 1.0f,4},{"RPK",1,0.95f,0.85f,1.5f,1.3f, 0,0,0,1,0, 1.25f,0},{"AR-15",0.95f,1.02f,0.8f,1,0.95f, 0,1,0,0,0, 1.05f,2}},
+              {"AKM",1.03f,0.98f,0.92f,1,1, 0,0,0,0,0, 1.0f,4},{"RPK",1,0.95f,0.85f,1.5f,1.3f, 0,0,0,1,0, 1.25f,0},{"AR-15",0.95f,1.02f,0.8f,1,0.95f, 0,1,0,0,0, 1.05f,2},
+              {"SVD DRAGUNOV",4.2f,0.13f,0.15f,0.34f,1.3f, 0,1,0,0,0, 1.55f,0}},
  /* REVOLVER*/{{".357 MAGNUM",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{".44 RANCHER",1.1f,0.9f,0.8f,1,1.05f, 0,0,0,0,0, 1.4f,2},{"NAGANT M1895",0.9f,1.05f,1,1.17f,1.1f, 0,0,0,0,0, 1.1f,4},
               {"HUNTER SCOPE",1.05f,0.85f,0.5f,1,1.1f, 0,1,0,0,0, 1.5f,0},{"BULLDOG",1.15f,0.95f,1.3f,0.84f,1, 0,0,0,0,1, 0.65f,0},{NULL}},
  /* SAW */    {{"CHAINSAW",1,1,1,1,1, 0,0,0,0,0, 1.0f,1},{"RUSTY SAW",1.1f,0.95f,1,0.9f,1, 0,0,0,0,0, 1.0f,2},{"DRUZHBA-4",1.05f,1,1,1.1f,1, 0,0,0,0,0, 1.15f,4},
@@ -181,6 +182,14 @@ static const PerkDef pd[NPERK]={
  {"HOT LEAD","Bullets have 12% chance to ignite"},
  {"LONG DASH","Dashes go 40% further, longer i-frames"},
 };
+/* name sub | dmg_in ehp ecount erate ebspd kneed heal amb_lo amb_hi | cont ckact | score */
+static const DiffDef dd[NDIFF]={
+ {"BABY'S FIRST GUTTER","FOR THOSE WHO STILL NEED THE PACIFIER",            0.5f,0.8f,0.8f,0.77f,0.85f,0.6f,1.3f,40,50, -1,0, 0.5f},
+ {"GROWN-ASS MAN","THE GUTTER AS IT WAS MEANT TO BLEED",                    1.0f,1.0f,1.0f,1.0f, 1.0f, 0.7f,1.0f,28,40, -1,0, 1.0f},
+ {"FUCKING HELL","THEY HIT HARDER, THERE ARE MORE. 3 RETRIES PER ACT",       1.5f,1.2f,1.2f,1.18f,1.1f, 0.7f,0.8f,22,32,  3,0, 1.5f},
+ {"YOU'LL FUCKING REGRET THIS","NO MERCY. CHECKPOINTS ONLY AT THE START OF AN ACT",2.0f,1.4f,1.4f,1.43f,1.2f,0.8f,0.6f,16,26, -1,1, 2.5f},
+};
+#define DF (&dd[g.diff])
 static const char *act_names[NACT]={"THE GUTTER","THE HOLLER","THE DEEP"};
 static const char *level_names[NACT][9]={
  {"THE PROJECTS","RAT ALLEY","CROWN OF THE BLOCK","THE PITS","SEWER CHURCH","MEAT DISTRICT","BLEEDING BLOCKS","THE BURNING GHETTO","GUTTER HELL"},
