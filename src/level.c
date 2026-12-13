@@ -566,7 +566,7 @@ static void bake(void){
   int ncorp=(int)(area/700*(0.3f+g.hell*3));
   for(int k=0;k<ncorp;k++){ int tx=2+irnd(MW-4), ty=2+irnd(MH-4); if(tile[ty][tx]!=T_FLOOR) continue; float x=tx*TS+8.f,y=ty*TS+8.f;
     int ct = g.act==0?irnd(g.hell>0.6f?9:4):(g.act==1?20+irnd(g.hell>0.6f?7:6):(deep?40+irnd(2):35+irnd(3)));
-    decal_blood(x,y,10,B_DARK,30); draw_corpse(&floorS,ct,x,y,frnd()*TAU,0,0,irnd(3)==0,rnd()); }
+    decal_blood(x,y,10,B_DARK,30); draw_corpse(&floorS,ct,x,y,frnd()*TAU,0,0,irnd(3)==0,rnd(),0.55f,0); }
   if(g.act==0 && g.hell>0.25f) for(int k=0;k<(int)(area/500*g.hell*2);k++){ int tx=3+irnd(MW-6), ty=3+irnd(MH-6); if(tile[ty][tx]!=T_FLOOR) continue; decor_pentagram(tx*TS+8.f,ty*TS+8.f,10+frnd()*10); }
   if((g.act==0&&g.hell>0.3f)||g.gen==GEN_DEEPCITY) for(int k=0;k<area/30;k++){ int tx=1+irnd(MW-2), ty=1+irnd(MH-2); if(tile[ty][tx]!=T_FLOOR) continue;
     float x=tx*TS+frnd()*TS, y=ty*TS+frnd()*TS; if(irnd(2)) draw_gib(&floorS,GIB_BONE,x,y,frnd()*TAU,0,B_BONE,1); else draw_gib(&floorS,GIB_SKULL,x,y,frnd()*TAU,0,B_BONE,1); }

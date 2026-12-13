@@ -341,7 +341,7 @@ static void draw_actor(Surf*s,Ent*e,float sx,float sy,int pass){
   else build_monster(look,d,e->anim,g.t+e->x*0.01f,e->state,e->vs);
   sp_flush(s,e->flash*4,alpha,e->burn>0?0.7f:1.0f,1);
 }
-static void draw_corpse(Surf*s,int type,float x,float y,float ang,float ox,float oy,int headless,u32 vs){
+static void draw_corpse(Surf*s,int type,float x,float y,float ang,float ox,float oy,int headless,u32 vs,float bright,float flash){
   const EnemyDef*d=&ed[type<0?0:(type>=NE?0:type)]; x-=ox; y-=oy;
   sp_begin(x,y,ang,1.0f);
   if(is_humanlook(d->look)||d->look==LK_ZOMBIE){ Look L; make_look(d,vs,&L); float b=d->look==LK_BRUTE?1.5f:1.0f; u32 skin=d->look==LK_ZOMBIE?0x6A7A5A:L.skin;
@@ -349,7 +349,7 @@ static void draw_corpse(Surf*s,int type,float x,float y,float ang,float ox,float
     E(0,0,3.3f*b,5.6f*b,0,L.shirt); if(L.acc==ACC_VEST) E(0.2f,0,2.6f*b,4.6f*b,0,L.accc);
     if(!headless){ C(5.2f*b,0.8f,3*fminf(b,1.2f),skin); C(5.8f*b,0.6f,2.3f,L.hat==H_HAIR||L.hat==H_BALD?L.hair:L.hatc); } else { C(3.6f*b,0,1.9f,0x700808); C(3.8f*b,0,0.9f,0xD0C0B0); }
   } else build_monster(d->look,d,0,0,0,vs);
-  sp_flush(s,0,256,0.55f,1);
+  sp_flush(s,flash,256,bright,1);
 }
 static void draw_gib(Surf*s,int sub,float x,float y,float ang,u32 col,int bt,float sz){
   sp_begin(x,y,ang,sz); u32 bl=blood_col(bt==B_BONE?B_RED:bt);

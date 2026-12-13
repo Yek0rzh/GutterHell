@@ -178,6 +178,7 @@ static void fire_spread(float x,float y,float r,float chance){
     if(inb(tx,ty) && wst[ty][tx]==W_CORN && tile[ty][tx]==T_WALL && dist(x,y,tx*TS+8.f,ty*TS+8.f)<r+8 && frnd()<chance) ignite_corn(tx,ty);
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(p->alive && p->type==PP_HAYBALE && dist(x,y,p->x,p->y)<r+8 && frnd()<chance*1.5f) damage_prop(p,999,0,0); }
 }
+static int dyer_hit(float x,float y,float r,float dx,float dy,int kind,float dmg);
 static void explosion(float x,float y,float r,float dmg,int owner){
   r*= (owner==0)?P.m_blast:1.0f;
   snd_at(S_EXPLO,x,y,1.0f); g.shake+=7*(r/50); if(g.hitstop<0.03f) g.hitstop=0.03f;
@@ -187,6 +188,7 @@ static void explosion(float x,float y,float r,float dmg,int owner){
   for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive||e->spawn>0) continue; float d=dist(x,y,e->x,e->y); if(d>r+e->r) continue;
     if(owner==1 && !e->boss && ed[e->type].look==LK_SKULL) continue;
     float f=1-0.6f*d/(r+e->r); float dx=e->x-x, dy=e->y-y; int prev=dmg_src_player; dmg_src_player=(owner!=1); hurt_enemy(e,dmg*f*(owner==1?0.5f:1.0f),dx,dy,320*f,DK_EXPLO); dmg_src_player=prev; }
+  dyer_hit(x,y,r,dyer.x-x,dyer.y-y,DK_EXPLO,dmg);
   float d=dist(x,y,P.x,P.y); if(P.alive && d<r+5){ float f=1-0.6f*d/(r+5); hurt_player(dmg*f*(owner==0?0.3f:(owner==2?0.55f:0.6f)),x,y,DK_EXPLO); }
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive) continue; if(dist(x,y,p->x,p->y)<r+fmaxf(p->hw,p->hh)) damage_prop(p,dmg*0.8f,p->x-x,p->y-y); }
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive||p->type!=PP_SUPPORT||dist(x,y,p->x,p->y)>r+20) continue; /* blast a mine support: the roof comes down */
@@ -278,6 +280,8 @@ static void proj_update(float dt){
           p->lasthit=k;
           if(p->type==PR_SKULL){ proj_impact(p,p->x,p->y); dead=1; break; }
           if(--p->pierce<0){ dead=1; break; } }
+        if(!dead && dyer.alive && !(ztype&&p->z>12) && p->type!=PR_FLAME && p->type!=PR_GRENADE && p->type!=PR_FRAG && p->type!=PR_ROCKET
+           && dyer_hit(p->x,p->y,p->r,p->vx,p->vy,p->type==PR_PELLET?DK_PELLET:DK_BULLET,p->dmg)){ if(p->type==PR_SKULL) proj_impact(p,p->x,p->y); dead=1; }
       } else {
         if(p->fac && !(ztype&&p->z>10) && p->type!=PR_HOOK) for(int k=0;k<MAXE;k++){ Ent*e=&ents[k]; if(!e->alive||e->spawn>0||k==p->src||k==p->lasthit||!fac_hostile(p->fac,e)) continue;
           float rr=e->r+p->r; if(fabsf(e->x-p->x)>rr||fabsf(e->y-p->y)>rr) continue; if(sqr(e->x-p->x)+sqr(e->y-p->y)>rr*rr) continue;

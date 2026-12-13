@@ -21,6 +21,9 @@ static void render_world(int with_player){
   for(int i=0;i<MAXPK;i++) if(pks[i].alive) draw_pickup(&scr,&pks[i],ox,oy,0);
   part_draw(&scr,ox,oy,0);
   for(int i=0;i<MAXPROP;i++){ Prop*p=&props[i]; if(!p->alive) continue; float x=p->x-ox, y=p->y-oy; if(x<-40||y<-40||x>SW+40||y>SH+40) continue; draw_prop(&scr,p,ox,oy); }
+  if(dyer.alive){ float x=dyer.x-ox, y=dyer.y-oy; if(x>-40&&y>-40&&x<SW+40&&y<SH+40){ /* the dying body: a twitch on top of its crawl/roll */
+    float tw=sinf(g.t*23+dyer.x)*0.06f+(dyer.mode==0?sinf(dyer.t*10.5f)*0.12f:0);
+    shadow(&scr,x,y,5,70); draw_corpse(&scr,dyer.type,x,y,dyer.ang+tw,0,0,0,dyer.vs,0.8f,0); } }
   for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(!e->alive) continue; float x=e->x-ox, y=e->y-oy; if(x<-60||y<-60||x>SW+60||y>SH+60) continue;
     int fly=!e->boss&&(ed[e->type].look==LK_EYE||ed[e->type].look==LK_SKULL||ed[e->type].look==LK_WRAITH); shadow(&scr,x,y+(fly?6:0),e->r*0.9f,fly?50:90); }
   if(with_player && P.alive) shadow(&scr,P.x-ox,P.y-oy,5,100);
