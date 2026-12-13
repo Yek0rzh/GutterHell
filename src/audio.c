@@ -68,6 +68,92 @@ static void mk_revolver(int id){
   for(int i=n-220;i<n;i++) d[i]*=(float)(n-i)/220;
   free(hv); snorm(id,0.95f);
 }
+/* ---------- MC voice: a tiny formant speech synthesizer (Klatt-style cascade) for the techno vocal samples ----------
+   Phrases are written in ARPAbet phonemes ("1" = stressed, "|" = short pause) and rendered once at startup,
+   each as a shouted take and a whispered take. The sequencer chops, pitches and distorts them (see vox_voice). */
+typedef struct { const char *ph; int kind; float f1,f2,f3, av, af, ff, fbw, dur; float f1b,f2b,f3b; } Phon;
+enum { PK_V, PK_DIPH, PK_SEMI, PK_NAS, PK_FRIC, PK_STOP, PK_H, PK_PAUSE };
+/* kind, formants, voicing amp, frication amp, frication centre/bandwidth, duration (s), diphthong end formants */
+static const Phon phons[]={
+  {"IY",PK_V,270,2290,3010,1,0,0,0,.13f},   {"IH",PK_V,390,1990,2550,1,0,0,0,.10f}, {"EH",PK_V,530,1840,2480,1,0,0,0,.12f},
+  {"AE",PK_V,660,1720,2410,1,0,0,0,.14f},   {"AA",PK_V,730,1090,2440,1,0,0,0,.15f}, {"AO",PK_V,570,840,2410,1,0,0,0,.15f},
+  {"UH",PK_V,440,1020,2240,1,0,0,0,.10f},   {"UW",PK_V,300,870,2240,1,0,0,0,.13f},  {"AH",PK_V,640,1190,2390,1,0,0,0,.10f},
+  {"ER",PK_V,490,1350,1690,1,0,0,0,.13f},
+  {"AY",PK_DIPH,730,1090,2440,1,0,0,0,.24f,300,2200,2900}, {"OW",PK_DIPH,570,900,2410,1,0,0,0,.22f,320,870,2240},
+  {"AW",PK_DIPH,730,1090,2440,1,0,0,0,.24f,400,1000,2240}, {"EY",PK_DIPH,530,1840,2480,1,0,0,0,.2f,300,2200,2900},
+  {"Y",PK_SEMI,260,2070,3020,.8f,0,0,0,.06f}, {"W",PK_SEMI,290,610,2150,.8f,0,0,0,.06f},
+  {"L",PK_SEMI,330,1050,2880,.75f,0,0,0,.07f}, {"R",PK_SEMI,330,1060,1380,.8f,0,0,0,.07f},
+  {"M",PK_NAS,280,1100,2130,.45f,0,0,0,.08f}, {"N",PK_NAS,280,1500,2470,.45f,0,0,0,.08f},
+  {"S",PK_FRIC,320,1700,2600,0,.9f,5600,1800,.12f}, {"SH",PK_FRIC,300,1700,2400,0,.9f,2800,1200,.12f},
+  {"F",PK_FRIC,320,1000,2300,0,.35f,6000,5000,.1f}, {"TH",PK_FRIC,320,1400,2600,0,.3f,5000,5000,.09f},
+  {"Z",PK_FRIC,300,1700,2600,.4f,.6f,5600,1800,.09f}, {"V",PK_FRIC,300,1000,2300,.45f,.25f,5000,5000,.07f},
+  {"DH",PK_FRIC,300,1400,2600,.45f,.2f,4500,5000,.05f}, {"ZH",PK_FRIC,300,1700,2400,.4f,.6f,2800,1200,.08f},
+  {"P",PK_STOP,300,900,2300,0,.8f,900,1500,.11f},  {"T",PK_STOP,300,1700,2600,0,.8f,4200,2500,.11f}, {"K",PK_STOP,300,1900,2400,0,.8f,2000,1200,.12f},
+  {"B",PK_STOP,300,900,2300,.3f,.5f,900,1500,.07f}, {"D",PK_STOP,300,1700,2600,.3f,.5f,4000,2500,.07f}, {"G",PK_STOP,300,1900,2400,.3f,.5f,2000,1200,.08f},
+  {"HH",PK_H,500,1500,2500,0,0,0,0,.07f}, {"|",PK_PAUSE,500,1500,2500,0,0,0,0,.035f},
+};
+#define NPHON ((int)(sizeof phons/sizeof phons[0]))
+enum { VX_HARDCORE, VX_GUTTERHELL, VX_KILL, VX_DIE, VX_BLOOD, VX_NOMERCY, VX_COMEON, VX_YEAH, VX_TERROR, VX_BURN, VX_MF, VX_WELCOME, VX_LOUDER, VX_DEATH, VX_KILLALL, VX_JUMP, NVOX };
+static const char *vox_text[NVOX]={
+  "HH AA1 R D K AO1 R", "G AH1 T ER | HH EH1 L", "K IH1 L", "D AY1", "B L AH1 D", "N OW1 | M ER1 S IY", "K AH1 M AA1 N", "Y EH1 AH",
+  "T EH1 R ER", "B ER1 N", "M AH1 DH ER F AH1 K ER", "W EH1 L K AH M T UW | HH EH1 L", "L AW1 D ER", "D EH1 TH", "K IH1 L | DH EH M AO1 L", "JH AH1 M P" };
+static Sample vox[NVOX][2]; /* [0] shouted, [1] whispered */
+/* Klatt resonator */
+typedef struct { float a,b,c,y1,y2; } Reso;
+static void reso_set(Reso*r,float f,float bw){ float T=1.0f/SR; r->c=-expf(-TAU*bw*T); r->b=2*expf(-PI*bw*T)*cosf(TAU*f*T); r->a=1-r->b-r->c; }
+static inline float reso(Reso*r,float x){ float y=r->a*x+r->b*r->y1+r->c*r->y2; r->y2=r->y1; r->y1=y; return y; }
+static void vox_render(int id,int whisper){
+  /* parse */
+  int seq[48], str[48], n=0; const char*p=vox_text[id];
+  while(*p && n<46){ while(*p==' ') p++; if(!*p) break; char tok[4]={0}; int k=0, st=0; while(*p && *p!=' '){ if(*p=='1') st=1; else if(k<3) tok[k++]=*p; p++; }
+    if(!strcmp(tok,"JH")){ seq[n]=-1; for(int j=0;j<NPHON;j++) if(!strcmp(phons[j].ph,"D")) seq[n]=j; str[n++]=0; strcpy(tok,"ZH"); }
+    int f=-1; for(int j=0;j<NPHON;j++) if(!strcmp(phons[j].ph,tok)) f=j; if(f>=0){ seq[n]=f; str[n++]=st; } }
+  float stretch=whisper?1.1f:1.18f; /* shouted MC lines are drawn out a bit */
+  float total=0.08f; for(int i=0;i<n;i++) total+=phons[seq[i]].dur*(str[i]?1.5f:1)*stretch; total+=0.18f;
+  int len=(int)(total*SR); float*o=calloc(len,sizeof(float)); vox[id][whisper].d=o; vox[id][whisper].n=len;
+  Reso r1,r2,r3,r4,r5; memset(&r1,0,sizeof r1); r2=r3=r4=r5=r1; SVF fsv={0,0}; reso_set(&r4,3300,250); reso_set(&r5,3750,300);
+  float F1=500,F2=1500,F3=2500, AV=0, AF=0, AH=0, FF=4000, FB=2000, f0=0, ph=0, gprev=0, lp=0;
+  float base=whisper?120:140; /* shouting pitch */
+  int pos=(int)(0.05f*SR), seg=0; float segt=0, segd=0; u32 sd=0x1234567u+id*977u;
+  const float kf=1-expf(-1.0f/(SR*0.014f)), ka=1-expf(-1.0f/(SR*0.006f)), kp=1-expf(-1.0f/(SR*0.05f));
+  float tF1=500,tF2=1500,tF3=2500,tAV=0,tAF=0,tAH=0,tf0=base; int kind=PK_PAUSE, cur=-1;
+  for(int i=0;i<len;i++){
+    if(i>=pos){ if(seg<n){ cur=seq[seg]; const Phon*q=&phons[cur]; kind=q->kind; segd=q->dur*(str[seg]?1.5f:1)*stretch; segt=0; pos=i+(int)(segd*SR);
+        /* next voiced sound, for consonant colouring */
+        int nx=-1; for(int j=seg+1;j<n;j++){ int kk=phons[seq[j]].kind; if(kk==PK_V||kk==PK_DIPH||kk==PK_SEMI){ nx=seq[j]; break; } }
+        float nf1=nx>=0?phons[nx].f1:500, nf2=nx>=0?phons[nx].f2:1500, nf3=nx>=0?phons[nx].f3:2500;
+        tF1=q->f1; tF2=q->f2; tF3=q->f3; tAV=q->av; tAF=q->af; tAH=0; FF=q->ff; FB=q->fbw;
+        if(kind==PK_H){ tF1=nf1; tF2=nf2; tF3=nf3; tAH=0.8f; }
+        if(kind==PK_STOP||kind==PK_FRIC){ tF2=0.5f*(q->f2+nf2); tF3=0.5f*(q->f3+nf3); }
+        if(kind==PK_PAUSE){ tAV=0; }
+        float pitch=base*(1+(str[seg]?0.22f:0)-0.18f*(float)i/len); /* stressed syllables jump up, the line falls */
+        if(kind==PK_V||kind==PK_DIPH) tf0=pitch;
+        seg++; }
+      else { kind=PK_PAUSE; tAV=0; tAF=0; tAH=0; pos=len; } }
+    segt+=1.0f/SR; float u=segd>0?segt/segd:1;
+    /* stops: closure (voice bar for B D G), burst, then aspiration for P T K */
+    float av=tAV, af=tAF, ah=tAH;
+    if(kind==PK_STOP){ const Phon*q=&phons[cur]; int voiced=q->av>0; float cl=voiced?0.55f:0.45f;
+      if(u<cl){ av=voiced?0.25f:0; af=0; ah=0; } else if(u<cl+0.1f){ av=voiced?0.4f:0; af=q->af*1.2f; ah=0; } else { av=voiced?0.7f:0; af=q->af*0.15f; ah=voiced?0:0.5f*(1-u); } }
+    if(kind==PK_DIPH && u>0.35f){ const Phon*q=&phons[cur]; tF1=q->f1b; tF2=q->f2b; tF3=q->f3b; }
+    if(kind==PK_V||kind==PK_DIPH){ float tail=seg>=n&&u>0.6f?(1-u)/0.4f:1; av*=tail; } /* last vowel fades */
+    F1+=(tF1-F1)*kf; F2+=(tF2-F2)*kf; F3+=(tF3-F3)*kf; AV+=(av-AV)*ka; AF+=(af-AF)*ka; AH+=(ah-AH)*ka; f0+=(tf0-f0)*kp;
+    if((i&7)==0){ reso_set(&r1,F1,80); reso_set(&r2,F2,100); reso_set(&r3,F3,160); }
+    /* glottal source: Rosenberg pulse, differentiated (lip radiation), with jitter */
+    sd^=sd<<13; sd^=sd>>17; sd^=sd<<5; float nz=(float)((int)sd)*(1.0f/2147483648.0f);
+    ph+=f0*(1+nz*0.01f)/SR; if(ph>=1) ph-=1;
+    float g= ph<0.4f? 0.5f*(1-cosf(PI*ph/0.4f)) : (ph<0.56f? cosf(PI*(ph-0.4f)/0.32f) : 0);
+    float src=(g-gprev)*12; gprev=g;
+    float voice = whisper? 0 : src*AV;
+    float asp = nz*(AH*0.6f + (whisper? AV*0.5f : 0.03f*AV*g)); /* aspiration; a shout has some breath in the voice */
+    float x=reso(&r5,reso(&r4,reso(&r3,reso(&r2,reso(&r1,voice+asp*0.6f)))));
+    float fr=svf(&fsv,nz,FF,fminf(1.4f,FB/FF),1)*AF*0.5f; (void)lp;
+    o[i]=x+fr;
+  }
+  /* normalize, then a little grit so it cuts through the kick */
+  float m=1e-6f; for(int i=0;i<len;i++) m=fmaxf(m,fabsf(o[i])); for(int i=0;i<len;i++) o[i]=o[i]/m*0.9f;
+}
+static void vox_init(void){ for(int i=0;i<NVOX;i++){ vox_render(i,0); vox_render(i,1); } }
 static void sfx_init(void){
   mk_gun(S_PISTOL,.35f,5200,22,140,30,2.6f,8);
   mk_gun(S_UZI,.18f,6000,35,170,40,2.2f,14);
@@ -145,6 +231,7 @@ static void sfx_init(void){
       ph+=(100+2400*expf(-t*9))/SR; p2+=TAU*1200/SR; d[i]=tanhf(((saw(ph)>0?0.7f:-0.7f)+svf(&f,an(),3000,0.2f,1)*expf(-t*3)+sinf(p2)*0.3f*expf(-t*5))*expf(-t*3.5f)*2); } snorm(S_RAIL,0.85f); }
   { float*d=sal(S_SOUL,.7f); float a=0,b=0; for(int i=0;i<smp[S_SOUL].n;i++){ float t=(float)i/SR; float v=1+0.03f*sinf(t*40);
       a+=300*v/SR; b+=452*v/SR; d[i]=(sinf(TAU*a)+sinf(TAU*b)*0.7f+an()*0.25f)*sinf(PI*t/0.7f); } snorm(S_SOUL,0.55f); }
+  vox_init();
 }
 
 /* ---------- voices / queue ---------- */
@@ -210,6 +297,8 @@ typedef struct {
   float pph1, pph2, pfreq; int vowel;
   float *dl; int dln, dpos; SVF dlf;
   float *eb; int ebn, epos;
+  /* MC vocal: a phrase from vox[], played at a rate, optionally chopped into a stutter of the first chop samples */
+  int mc_on, mc_id, mc_wh, mc_next, mc_armed; float *mb; int mbn, mbpos; float mc_pos, mc_rate, mc_chop, mc_gain, mc_drive, mc_radio, mc_echo; SVF mc_hp, mc_lp;
 } Song;
 static Song song;
 #ifdef MUSIC_DEBUG
@@ -298,8 +387,8 @@ static void new_movement(Song*s){
   gen_hats(s); gen_bass(s); s->use_snare=ur()<0.35f;
 }
 static void elec_build(int mode,int level,int forced){
-  Song*s=&song; float *old=s->ks, *odl=s->dl, *oeb=s->eb;
-  memset(s,0,sizeof *s); free(old); free(odl); free(oeb);
+  Song*s=&song; float *old=s->ks, *odl=s->dl, *oeb=s->eb, *omb=s->mb;
+  memset(s,0,sizeof *s); free(old); free(odl); free(oeb); free(omb);
   int lv=(level-1)%9+1;
   s->mode=mode; s->level=level; s->hell=clampf((lv-1)/8.0f,0,1);
   ans^=(u32)(level*7919+mode*104729+(int)time(NULL)); for(int i=0;i<7;i++) an();
@@ -318,9 +407,10 @@ static void elec_build(int mode,int level,int forced){
   roll_timbre(s); set_prog(s); build_kick(s);
   s->dln=s->spstep*2; if(s->dln>24000) s->dln=24000; s->dl=calloc(s->dln,sizeof(float));
   s->ebn=s->spstep*3; if(s->ebn>40000) s->ebn=40000; s->eb=calloc(s->ebn,sizeof(float));
+  s->mbn=s->spstep*3; if(s->mbn>40000) s->mbn=40000; s->mb=calloc(s->mbn,sizeof(float)); /* vocal echo, a dotted eighth */
   new_movement(s); s->mov_start=0;
   s->ht=s->oht=s->ct=s->rt=s->pt=s->snt=s->cyt=s->tomt=s->voxt=s->stab_t=9; s->lrel=9; s->ktime=9; s->btm=9; s->at=9; s->rlen=1;
-  s->sec=SEC_INTRO; s->sec_bars=(mode==MUS_LEVEL||mode==MUS_BOSS)?(ur()<0.5f?4:8):8; s->kvar=d->kv[0]; s->lfilt_mod=1;
+  s->sec=SEC_INTRO; s->sec_bars=(mode==MUS_LEVEL||mode==MUS_BOSS)?(ur()<0.5f?4:8):8; s->kvar=d->kv[0]; s->lfilt_mod=1; s->mc_next=-1; s->mc_id=-1;
   if(mode==MUS_BOSS){ s->sec=SEC_MAIN; s->sec_bars=4; }
 }
 static void next_section(Song*s){
@@ -345,6 +435,34 @@ static void next_section(Song*s){
   mutate_riff(s,1+ri(3),2+ri(3)); if(ur()<0.25f) gen_hats(s); if(ur()<0.2f) gen_bass(s);
   if(to==SEC_MAIN||to==SEC_DROP||to==SEC_STOMP||to==SEC_ARP) s->cyt=0;
   if(to==SEC_BUILD){ s->rt=0; s->rlen=s->sec_bars*16.0f*s->spstep/SR; }
+}
+/* MC vocals: shouted lines for the hard styles, slow pitched-down whispers for industrial, doom and noise */
+static int mc_pick(Song*s){
+  static const u8 hard[]={VX_HARDCORE,VX_HARDCORE,VX_GUTTERHELL,VX_KILL,VX_DIE,VX_BLOOD,VX_NOMERCY,VX_COMEON,VX_YEAH,VX_TERROR,VX_BURN,VX_MF,VX_LOUDER,VX_JUMP,VX_KILLALL,VX_WELCOME};
+  static const u8 dark[]={VX_GUTTERHELL,VX_WELCOME,VX_DIE,VX_BLOOD,VX_DEATH,VX_KILL,VX_BURN,VX_NOMERCY,VX_KILLALL};
+  static const u8 boss[]={VX_NOMERCY,VX_DIE,VX_KILLALL,VX_DEATH,VX_KILL,VX_BLOOD,VX_TERROR,VX_MF};
+  int v; if(s->mode==MUS_BOSS) v=boss[ri(sizeof boss)]; else if(s->mode==MUS_TITLE) v=ur()<0.5f?VX_GUTTERHELL:VX_WELCOME;
+  else if(s->mc_wh) v=dark[ri(sizeof dark)]; else v=hard[ri(sizeof hard)];
+  if(v==s->mc_id && ur()<0.7f) v=(v+1+ri(NVOX-1))%NVOX; return v;
+}
+static int mc_dark(Song*s){ return s->style==STY_INDUSTRIAL||s->style==STY_DOOM||s->style==STY_NOISE; }
+#ifdef MUSIC_DEBUG
+static int dbg_mc; static double dbg_mce, dbg_alle;
+#endif
+static void mc_fire(Song*s,int id,float chop){
+#ifdef MUSIC_DEBUG
+  dbg_mc++;
+#endif
+  int dk=mc_dark(s);
+  s->mc_on=1; s->mc_id=id; s->mc_pos=0; s->mc_chop=chop;
+  s->mc_wh= dk && ur()<0.7f; /* dark styles mostly whisper; the rest is a demon voice, pitched way down */
+  if(dk) s->mc_rate=frange(0.62f,0.78f);
+  else if(s->style==STY_TERROR||s->style==STY_UPTEMPO) s->mc_rate=frange(0.95f,1.12f);
+  else s->mc_rate=frange(0.82f,1.0f);
+  if(s->mode==MUS_BOSS) s->mc_rate*=0.85f;
+  s->mc_drive= dk?1.5f:(s->style==STY_TERROR||s->style==STY_FRENCH?5.0f:3.0f);
+  s->mc_radio= !dk && ur()<0.35f; s->mc_echo= dk?0.6f:(ur()<0.4f?0.35f:0.12f);
+  s->mc_gain= dk?(s->mc_wh?1.6f:1.0f):0.55f;
 }
 static void song_step(Song*s){
   int st=s->step;
@@ -392,6 +510,25 @@ static void song_step(Song*s){
     if((s->hell>0.5f||s->style==STY_INDUSTRIAL||s->style==STY_DOOM) && (s->bar%8)==0 && s->mode!=MUS_CALM){ s->stab_t=0; for(int k=0;k<3;k++) s->stabf[k]=mtof(s->root+24+ch+k*6+(k==2)); }
     s->rtarget=(d->reese && s->mode!=MUS_CALM && s->mode!=MUS_DEAD && sec!=SEC_INTRO && sec!=SEC_BUILD)?1:0; s->rfreq=mtof(s->root-12+ch);
     if(d->vox && (sec==SEC_DROP||sec==SEC_MAIN||sec==SEC_STOMP) && bar_in%4==0 && ur()<0.6f){ s->voxt=0; s->vowel=ri(3); s->voxf=s->style==STY_DOOM?mtof(s->root):frange(130,190); } }
+  /* MC vocal cues */
+  if(s->mode==MUS_LEVEL||s->mode==MUS_BOSS||s->mode==MUS_TITLE){
+    int playing=s->mc_on && s->mc_chop<=0;
+    if(sec==SEC_BUILD && last_bar && st>=4){ /* build-up: stutter the first syllable faster and faster into the drop */
+      if(st==4){ s->mc_next=mc_pick(s); s->mc_armed=1; }
+      int every= st<8?2:1; if(st%every==0){ float chop=s->spstep*(st<12?1.6f:0.8f); mc_fire(s,s->mc_next,chop); s->mc_gain*=0.6f+0.4f*(st-4)/12.0f; } }
+    else if(st==0 && (!playing || s->mc_armed)){ float r=ur(), pr=0;
+      if(s->mc_armed && bar_in==0) pr=1; /* the line the build-up stuttered lands in full on the drop */
+      else if(bar_in==0 && (sec==SEC_DROP||sec==SEC_STOMP)) pr=0.7f;
+      else if(sec==SEC_MAIN && bar_in%8==4) pr=0.35f;
+      else if(sec==SEC_BREAK && bar_in==1) pr=0.5f;
+      else if(sec==SEC_HALF && bar_in==0) pr=0.5f;
+      if(s->mode==MUS_TITLE) pr=(s->bar%16==8)?0.8f:0;
+      if(s->mode==MUS_BOSS) pr=fminf(1,pr*1.3f);
+      if(r<pr){ mc_fire(s,s->mc_armed?s->mc_next:mc_pick(s),0); if(sec==SEC_BREAK){ s->mc_wh=1; s->mc_echo=0.6f; } }
+      s->mc_armed=0; }
+    else if(!playing && s->mc_id>=0 && (sec==SEC_DROP||sec==SEC_STOMP||sec==SEC_MAIN) && st==12 && bar_in%4==3 && ur()<0.3f) /* a quick chop on the last beat */
+      mc_fire(s,s->mc_id,s->spstep*1.0f);
+  }
   int cho=(sec==SEC_DROP&&s->style!=STY_ACID)?ch:0;
   if(lead){ int v=s->rvar; if(sec==SEC_MAIN && (s->bar%2)) v=(s->rvar==0)?1:2; int n=s->riff[v][st];
     if(n!=REST){ int oct=(sec==SEC_DROP && (bar_in%4)>=2)?12:0; float f=mtof(s->root+n+oct+cho+s->transp+(s->lwave==LW_ACID||s->lwave==LW_REESE?-12:0));
@@ -696,11 +833,20 @@ static void music_render(float*L,float*R,int n){
     float cy=0; s->cyt+=dt; if(s->cyt<1.5f){ float nn=an(); s->cylp+=0.5f*(nn-s->cylp); cy=(nn-s->cylp)*expf(-s->cyt*2.5f)*0.2f; }
     float vx=0; s->voxt+=dt; if(s->voxt<0.32f){ s->vph+=s->voxf*(1-0.15f*s->voxt)*dt; float src=saw(s->vph)+an()*0.2f; static const float F1[3]={750,550,400}, F2[3]={1250,1750,2200};
       vx=(svf(&s->vf1,src,F1[s->vowel],0.15f,1)+0.6f*svf(&s->vf2,src,F2[s->vowel],0.15f,1)); vx=tanhf(vx*3)*fminf(1,s->voxt*60)*expf(-s->voxt*6)*0.3f; }
+    float mc=0; if(s->mc_on){ const Sample*vs=&vox[s->mc_id][s->mc_wh]; float lim=s->mc_chop>0?fminf(s->mc_chop,(float)vs->n-2):(float)vs->n-2;
+      int p=(int)s->mc_pos; if(!vs->d || s->mc_pos>=lim){ s->mc_on=0; } else { float fr=s->mc_pos-p; float x=vs->d[p]+(vs->d[p+1]-vs->d[p])*fr;
+        if(s->mc_chop>0){ float e=lim-s->mc_pos; if(e<200) x*=e/200; } /* click-free chop */
+        x=svf(&s->mc_hp,x,140,0.7f,2); if(s->mc_radio) x=svf(&s->mc_lp,x,2600,0.5f,1)*2.2f;
+        mc=tanhf(x*s->mc_drive)/tanhf(s->mc_drive)*s->mc_gain; s->mc_pos+=s->mc_rate; } }
     float pc=0; s->pt+=dt; if(s->pt<0.2f){ s->pph1+=s->pfreq*dt; s->pph2+=s->pfreq*3.53f*dt; pc=sinf(TAU*s->pph1+2.5f*sinf(TAU*s->pph2))*expf(-s->pt*(s->style==STY_INDUSTRIAL?18:35))*0.28f; }
     float rsr=0; s->rt+=dt; if(s->rt<s->rlen){ float u=s->rt/s->rlen; rsr=svf(&s->rf,an(),300+5000*u*u,0.25f,1)*u*0.3f; }
     float sb=0; s->stab_t+=dt; if(s->stab_t<1.2f){ for(int v=0;v<3;v++){ s->sph[v]+=s->stabf[v]*dt; sb+=saw(s->sph[v]); } sb=tanhf(sb*0.8f)*expf(-s->stab_t*3)*0.18f; }
     if(s->style==STY_NOISE){ float nz=svf(&s->rf,an(),400+1600*(0.5f+0.5f*sinf(s->cnt*dt*0.31f)),0.15f,1)*0.11f; if(ur()>0.9996f){ s->pt=0; s->pfreq=120+ur()*500; } dr+=nz+(ur()>0.997f?an()*0.15f:0); }
-    float bus=(ld*1.25f+pd+dr+bs*1.2f+rs2+ar+rsr+sb+vx)*duck + hh*1.15f + cl + sn + pc + tm + cy;
+    if(s->mb){ float e=s->mb[s->mbpos]; s->mb[s->mbpos]=mc+e*s->mc_echo; s->mbpos=(s->mbpos+1)%s->mbn; mc+=e*0.55f; }
+    float bus=(ld*1.25f+pd+dr+bs*1.2f+rs2+ar+rsr+sb+vx+mc*0.7f)*duck + mc*0.45f + hh*1.15f + cl + sn + pc + tm + cy;
+#ifdef MUSIC_DEBUG
+    if(fabsf(mc)>1e-4f){ dbg_mce+=(double)mc*mc*0.81f; dbg_alle+=(double)(k+bus)*(k+bus); }
+#endif
     float l = k + bus + ld*0.15f + pc*0.3f + ar*0.25f, r = k + bus - ld*0.15f + hh*0.3f - pc*0.3f - ar*0.25f;
     L[i]+=l*music_vol; R[i]+=r*music_vol;
   }
@@ -779,4 +925,8 @@ static void audio_shutdown(void){ if(audio_run){ audio_run=0; pthread_join(ath,N
 static void snd_at(int id,float x,float y,float vol){
   float dx=x-P.x, dy=y-P.y; float d=sqrtf(dx*dx+dy*dy); float v=vol*clampf(1.15f-d/420.f,0,1); if(v<0.02f) return;
   snd(id,v,dx/260.f,frange(0.92f,1.08f));
+}
+static void snd_dist(int id,float x,float y,float vol,float pitch){ /* snd_at with a chosen pitch */
+  float dx=x-P.x, dy=y-P.y; float d=sqrtf(dx*dx+dy*dy); float v=vol*clampf(1.15f-d/420.f,0,1); if(v<0.02f) return;
+  snd(id,v,dx/260.f,pitch);
 }

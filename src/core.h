@@ -138,6 +138,9 @@ typedef struct {
   float heat; /* flamethrower burn stacks 0..6 */
 } Ent;
 #define MAXE 300
+/* dying enemy: at most one per level - a whole body that keeps crawling or rolling in agony for a few seconds before it dies */
+typedef struct { int alive, used, type, mode, bt, look, burn; u32 vs, skin, shirt, pants; float x,y,ang,t,life,trail,voice,dir; } Dyer;
+static Dyer dyer; static float dyer_chance=0.20f;
 
 typedef struct { int alive,type,owner,pierce,bounce,weap; float x,y,vx,vy,life,dmg,r,knock,z,vz,t,ang; u32 col; int lasthit; int target; int fac, src; } Proj;
 #define MAXPR 1200
@@ -214,7 +217,7 @@ static int dmg_src_player=1;
 static float wcard_until=0; /* weapon name card near screen centre is shown until this g.rt */
 static int hit_weap=-1; /* player weapon class of the projectile currently dealing damage, -1 otherwise (drives kill impact) */
 static void add_ftext(float x,float y,const char *s,u32 col);
-static void draw_corpse(Surf *s,int type,float x,float y,float ang,float ox,float oy,int headless,u32 vs);
+static void draw_corpse(Surf *s,int type,float x,float y,float ang,float ox,float oy,int headless,u32 vs,float bright,float flash);
 static void draw_gib(Surf *s,int sub,float x,float y,float ang,u32 col,int bt,float sz);
 static void explosion(float x,float y,float r,float dmg,int owner);
 static u32 blood_col(int bt);

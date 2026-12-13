@@ -89,6 +89,20 @@ static double now(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);
 int main(int argc,char**argv){
   int bench=0; for(int i=1;i<argc;i++) if(!strcmp(argv[i],"--bench")) bench=1;
   rng_s=(u32)time(NULL)^0xA5F00Du; if(!rng_s) rng_s=1;
+  for(int i=1;i<argc;i++) if(!strcmp(argv[i],"--voxdump")){ /* the MC voice phrases as WAV files in GH_SHOT (or .) */
+    vox_init(); const char*dir=getenv("GH_SHOT")?getenv("GH_SHOT"):".";
+    for(int v=0;v<NVOX;v++) for(int w=0;w<2;w++){ char fn[600]; snprintf(fn,sizeof fn,"%s/vox%02d%s.wav",dir,v,w?"w":""); FILE*f=fopen(fn,"wb"); if(!f) continue;
+      int nb=vox[v][w].n*2; unsigned hd[11]={0x46464952u,(unsigned)(36+nb),0x45564157u,0x20746d66u,16,0x00010001u,SR,SR*2,0x00100002u,0x61746164u,(unsigned)nb}; fwrite(hd,4,11,f);
+      for(int k=0;k<vox[v][w].n;k++){ short q=(short)(vox[v][w].d[k]*30000); fwrite(&q,2,1,f); } fclose(f); }
+    for(int st=0;st<NSTY;st++){ /* and 60 s of each techno style, to hear the vocals in the mix */
+      elec_build(st==NSTY-1?MUS_BOSS:MUS_LEVEL,5,st); char fn[600]; snprintf(fn,sizeof fn,"%s/mus%d.wav",dir,st); FILE*f=fopen(fn,"wb"); if(!f) continue;
+      int ns=SR*60, nb=ns*4; unsigned hd[11]={0x46464952u,(unsigned)(36+nb),0x45564157u,0x20746d66u,16,0x00020001u,SR,SR*4,0x00100004u,0x61746164u,(unsigned)nb}; fwrite(hd,4,11,f);
+      for(int k=0;k<ns;k+=512){ float L[512]={0},R[512]={0}; music_render(L,R,512); for(int j=0;j<512;j++){ short q[2]={(short)(tanhf(L[j]*0.9f)*30000),(short)(tanhf(R[j]*0.9f)*30000)}; fwrite(q,2,2,f); } } fclose(f);
+#ifdef MUSIC_DEBUG
+      printf("style %d: %d vocal cues, vocal/mix energy %.3f\n",st,dbg_mc,dbg_mce/(dbg_alle+1e-9)); dbg_mc=0; dbg_mce=dbg_alle=0;
+#endif
+    }
+    printf("wrote %d phrases to %s\n",NVOX,dir); return 0; }
   dpy=XOpenDisplay(NULL); if(!dpy){ fprintf(stderr,"Cannot open X display\n"); return 1; }
   int scrn=DefaultScreen(dpy); vis=DefaultVisual(dpy,scrn); depth=DefaultDepth(dpy,scrn);
   if(depth<24){ fprintf(stderr,"Need a 24/32-bit TrueColor display\n"); return 1; }
@@ -165,6 +179,22 @@ int main(int argc,char**argv){
     printf("kick with V: thug moved %.1f px, hp %.0f/999\n",ents[t].x-x0,ents[t].hp);
     int d2=spawn_enemy(4,P.x+0.5f,P.y+0.3f,1); ents[d2].spawn=0; ents[d2].hp=ents[d2].maxhp=999; P.kick_cd=0; float y0=ents[d2].x; player_kick(); for(int f=0;f<30;f++) game_update(1/60.f);
     printf("point-blank kick on overlapping dog: moved %.1f px, hp %.0f/999\n",dist(ents[d2].x,0,y0,0),ents[d2].hp);
+    return 0; }
+  for(int i=1;i<argc;i++) if(!strcmp(argv[i],"--dyingtest")){ /* dying enemy: forced, frames to GH_SHOT; then checks the once-per-level limit */
+    int types[3]={0,4,atoi(i+1<argc?argv[i+1]:"0")};
+    for(int r=0;r<3;r++){ new_game(0); for(int k=0;k<MAXE;k++) ents[k].alive=0; dyer_chance=1; memset(&in,0,sizeof in);
+      float sa=0; for(;sa<TAU;sa+=0.3f) if(!circle_blocked(P.x+cosf(sa)*40,P.y+sinf(sa)*40,8,0)) break; int t=spawn_enemy(types[r],P.x+cosf(sa)*40,P.y+sinf(sa)*40,1); if(t<0){ printf("type %d: no room to spawn\n",types[r]); continue; } ents[t].spawn=0; g.camx=P.x-SW/2; g.camy=P.y-SH/2;
+      hurt_enemy(&ents[t],ents[t].hp+1,1,0,0,DK_BULLET);
+      printf("type %d (%s): dying=%d mode=%d life=%.1f scr %.0f,%.0f\n",types[r],ed[types[r]].name,dyer.alive,dyer.mode,dyer.life,dyer.x-g.camx,dyer.y-g.camy);
+      float x0=dyer.x,y0=dyer.y; int f=0;
+      for(;f<700&&dyer.alive;f++){ P.hp=P.maxhp; in.mx=SW/2; in.my=SH/2; g.card_t=0; game_update(1/60.f);
+        if(getenv("GH_SHOT") && f%20==0 && f<200){ game_render(); char fn[256]; snprintf(fn,sizeof fn,"%s/dying%d_%03d.ppm",getenv("GH_SHOT"),r,f); FILE*fp=fopen(fn,"wb"); if(fp){ fprintf(fp,"P6 %d %d 255\n",SW,SH); for(int q=0;q<SW*SH;q++){ unsigned char c3[3]={(unsigned char)CR(scr_px[q]),(unsigned char)CG(scr_px[q]),(unsigned char)CB(scr_px[q])}; fwrite(c3,1,3,fp); } fclose(fp); } } }
+      printf("  died after %.2fs, moved %.1f px\n",f/60.f,dist(x0,y0,dyer.x,dyer.y));
+      int t2=spawn_enemy(types[r],P.x+40,P.y,1); ents[t2].spawn=0; hurt_enemy(&ents[t2],ents[t2].hp+1,1,0,0,DK_BULLET); printf("  second kill same level: dying=%d (want 0)\n",dyer.alive); }
+    new_game(0); dyer_chance=1; for(int k=0;k<MAXE;k++) ents[k].alive=0; int t=spawn_enemy(0,P.x+60,P.y,1); ents[t].spawn=0; hurt_enemy(&ents[t],ents[t].hp+1,1,0,0,DK_BULLET);
+    P.ang=0; P.cur=0; P.mag[0]=10;
+    Proj*pp=fire_proj(PR_BULLET,0,P.x+10,P.y,atan2f(dyer.y-P.y,dyer.x-P.x),500,20); (void)pp; for(int f=0;f<60;f++) game_update(1/60.f); printf("shot the dying body: alive=%d\n",dyer.alive);
+    level_complete(); in.pressed[K_ENTER]=1; game_update(1/60.f); memset(in.pressed,0,sizeof in.pressed); if(g.state==ST_LOADOUT) loadout_start(); printf("next level: used=%d (want 0)\n",dyer.used);
     return 0; }
   for(int i=1;i<argc;i++) if(!strcmp(argv[i],"--screens")){
     int sts[6]={ST_TITLE,ST_CHARSEL,ST_PERK,ST_DEAD,ST_HELP,ST_LOADOUT};

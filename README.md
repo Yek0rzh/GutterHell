@@ -40,14 +40,14 @@ What the engine does on that base:
 27 levels in 3 acts of 9. A boss waits at the end of every third level. Each act has its own 4 characters; when an act ends you pick a new one, and weapons and perks start fresh (score carries over).
 
 - **Act I - The Gutter:** a criminal ghetto that slowly turns into hell. Gangsters and dogs first, then zombies, cultists, imps, wraiths and demons. Bosses: Don Marrow or The Butcher, The Mother or The Preacher, then Baal.
-  Characters: Vic, Rosa, Big Tank, Sister Ash. Music: slow dark hip-hop beats plus 8 hardcore techno styles.
+  Characters: Vic, Rosa, Big Tank, Sister Ash. Music: slow dark hip-hop beats plus 8 hardcore techno styles, with MC vocals from a built-in speech synthesizer: shouted lines on the drops, stuttered build-ups, and slow pitched-down whispers in the darker styles.
 - **Act II - The Holler:** farms, woods and swamps full of rednecks; toxic runoff spreads and mutants take over (toxic mutants, spitters, mutant hogs, rad roaches, glowers). Near the end special forces arrive and fight both the mutants and you.
   Bosses: Big Daddy Hogg, The Husk, Colonel Krause. Characters: June, Cody, Billy-Ray, Sister Mae.
   Music: thrash and death metal, then brutal death and grindcore, then nu-metal and groove metal.
 - **Act III - The Deep:** Soviet panel blocks and factories patrolled by militsiya and OMON riot police, then mine shafts with miners (and rare strange creatures), then caves, then the cities of the creatures below.
   Bosses: Major Volkov, The Foreman, The Pale King. Characters: Sasha, Anya, Misha, Father Grigory. Music: rock on the surface, slow noisy techno underground, fast metal-funk in the deep cities.
 
-**Enemies:** 50 types plus 11 bosses. Every enemy is randomized: skin, clothes, hats (22 kinds), accessories, build, colour tint, and the exact weapon they carry.
+**Enemies:** 50 types plus 11 bosses. Every enemy is randomized: skin, clothes, hats (22 kinds), accessories, build, colour tint, and the exact weapon they carry. Once per level, a kill that leaves the body whole has a 20% chance of not killing at once: the enemy crawls or rolls in agony, bleeding and screaming, for a few seconds. A shot or a kick finishes it.
 
 **Weapons:** 13 classes, each with 3-6 variants (e.g. AK-47, AKS-74U, AK + light, AKM, RPK; pistol, Colt 1911, Makarov, silenced 9mm...). Variants differ slightly in damage, fire rate, spread, magazine and reload; some carry a flashlight, scope or suppressor, and all come in different paint. Each act has its own default variant. Picking up a new variant adds it to that weapon; the same variant in a different colour only gives ammo. Switch variants with **[** and **]**. Enemy melee weapons vary too: bats, pipes, wrenches, hammers, machetes, pitchforks, axes, shovels, sickles, pickaxes, batons, bone spears.
 
@@ -70,4 +70,4 @@ What the engine does on that base:
 | M | mute music |
 | F11 | fullscreen |
 
-Dev flags: `--bench` (automated playthrough), `--gallery` (sprite sheet), `--screens` (menu captures). For the last two, set `GH_SHOT=<dir>`.
+Dev flags: `--bench` (automated playthrough), `--gallery` (sprite sheet), `--screens` (menu captures), `--voxdump` (the MC vocal lines and a minute of each techno style as WAV files), `--dyingtest` (the dying-enemy effect). For the image and sound dumps, set `GH_SHOT=<dir>`.

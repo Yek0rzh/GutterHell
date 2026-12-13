@@ -72,6 +72,7 @@ static void alert_near(float x,float y,float r){
   for(int i=0;i<MAXE;i++){ Ent*e=&ents[i]; if(e->alive && !e->alerted && sqr(e->x-x)+sqr(e->y-y)<r*r) e->alerted=1; }
 }
 static float noise_cd=0;
+static int dyer_try(Ent*e,float x,float y,float ang,int kind,int look,int bt,u32 skin,u32 shirt,u32 pants);
 static void kill_enemy(Ent*e,float dx,float dy,int kind,float over);
 static void hurt_enemy(Ent*e,float dmg,float dx,float dy,float knock,int kind){
   if(!e->alive||e->spawn>0.3f) return;
@@ -123,9 +124,11 @@ static void kill_enemy(Ent*e,float dx,float dy,int kind,float over){
     float bo=4; /* how far the body slides; blast kills drag a blood smear and splat on the wall they hit */
     if(blast){ float ux=dx/l, uy=dy/l, maxd=sg?48:30;
       for(bo=4;bo<maxd;bo+=3){ float bx=e->x+ux*bo, by=e->y+uy*bo; if(wall_at(bx+ux*5,by+uy*5)){ wall_splat(bx+ux*6,by+uy*6-4,bt,6,30); snd_at(S_SPLAT,bx,by,0.8f); break; } if(((int)bo)%6<3) decal_blood(bx,by,3,bt,6); } }
-    decal_blood(e->x,e->y,6,bt,12); draw_corpse(&floorS,e->type,e->x+dx/l*bo,e->y+dy/l*bo,ang,0,0,headless,e->vs);
+    decal_blood(e->x,e->y,6,bt,12);
+    if(!headless && dyer_try(e,e->x+dx/l*bo,e->y+dy/l*bo,ang,kind,look,bt,skin,shirt,pants)){ /* still alive, barely: see dyer_update */ }
+    else { draw_corpse(&floorS,e->type,e->x+dx/l*bo,e->y+dy/l*bo,ang,0,0,headless,e->vs,0.55f,0);
+      Hazard*h=add_hazard(HZ_POOL,e->x+dx/l*bo,e->y+dy/l*bo,7+frnd()*7,3+frnd()*2,0,2); if(h) h->bt=bt; }
     if(headless){ spawn_gib(GIB_HEAD,e->x,e->y,dx,dy,140,skin,bt,1); spawn_blood(e->x,e->y,dx,dy,25,bt,200); }
-    Hazard*h=add_hazard(HZ_POOL,e->x+dx/l*bo,e->y+dy/l*bo,7+frnd()*7,3+frnd()*2,0,2); if(h) h->bt=bt;
     spawn_blood(e->x,e->y,dx,dy,14,bt,150); snd_at(irnd(2)?S_SPLAT:S_SPLAT2,e->x,e->y,0.8f); }
   if(!e->boss){
     int human = !d->super_ && look!=LK_DOG; float scav=byp?P.m_scav:1;
@@ -143,6 +146,65 @@ static void kill_enemy(Ent*e,float dx,float dy,int kind,float over){
     if(hit_weap==W_CHAINSAW) for(int k=0;k<2;k++) spawn_pickup(PK_AMMO,0,e->x+frange(-8,8),e->y+frange(-8,8));
     if(kind==DK_FIRE && P.armor<100){ P.armor=fminf(100,P.armor+5); add_ftext(e->x,e->y-4,"+5 ARMOR",0x60A0FF); } }
   g.shake+=1.2f;
+}
+
+/* ---------- the dying: 20% of kills that leave the body whole, at most once per level ----------
+   mode 0 = crawls away from you on its belly in jerks, mode 1 = rolls and thrashes on the spot. It can be finished off. */
+static int dyer_try(Ent*e,float x,float y,float ang,int kind,int look,int bt,u32 skin,u32 shirt,u32 pants){
+  if(dyer.used || e->boss || frnd()>=dyer_chance) return 0;
+  if(circle_blocked(x,y,3,0)) return 0;
+  if(look==LK_EYE||look==LK_SKULL||look==LK_WRAITH||look==LK_BLOATER||look==LK_SPORE) return 0; /* floaters and poppers have nothing to crawl with */
+  int human=is_humanlook(look)||look==LK_ZOMBIE;
+  memset(&dyer,0,sizeof dyer); dyer.alive=1; dyer.used=1; dyer.type=e->type; dyer.vs=e->vs; dyer.x=x; dyer.y=y; dyer.bt=bt; dyer.look=look;
+  dyer.skin=skin; dyer.shirt=shirt; dyer.pants=pants; dyer.burn=kind==DK_FIRE;
+  dyer.mode= human?(irnd(2)):(look==LK_CRAWLER||look==LK_ZOMBIE||look==LK_GHOUL||look==LK_UNDERLING||look==LK_SPIDER||look==LK_BUG?0:1);
+  if(dyer.burn) dyer.mode=1; /* on fire: roll */
+  dyer.life=frange(5.5f,9.0f); dyer.voice=frange(0.2f,0.6f); dyer.dir=irnd(2)?1:-1;
+  dyer.ang= dyer.mode==0? atan2f(y-P.y,x-P.x)+frange(-0.6f,0.6f) : ang;
+  return 1;
+}
+static void dyer_die(int quiet){
+  if(!dyer.alive) return; dyer.alive=0;
+  draw_corpse(&floorS,dyer.type,dyer.x,dyer.y,dyer.ang,0,0,0,dyer.vs,0.55f,0);
+  Hazard*h=add_hazard(HZ_POOL,dyer.x,dyer.y,8+frnd()*6,3+frnd()*2,0,2); if(h) h->bt=dyer.bt;
+  if(!quiet) snd_at(S_SPLAT2,dyer.x,dyer.y,0.5f);
+}
+/* a hit on the dying body: anything finishes it; heavy hits tear it apart */
+static int dyer_hit(float x,float y,float r,float dx,float dy,int kind,float dmg){
+  if(!dyer.alive || dist(x,y,dyer.x,dyer.y)>r+6) return 0;
+  spawn_blood(dyer.x,dyer.y,dx,dy,14,dyer.bt,170);
+  if(kind==DK_EXPLO||kind==DK_SAW||kind==DK_RAIL||dmg>=60){ dyer.alive=0; spawn_gibs(dyer.x,dyer.y,dx,dy,dyer.bt,dyer.look,170,dyer.skin,dyer.shirt,dyer.pants); decal_blood(dyer.x,dyer.y,12,dyer.bt,30); snd_at(S_GIB,dyer.x,dyer.y,0.9f); }
+  else { decal_blood(dyer.x,dyer.y,8,dyer.bt,16); dyer_die(0); }
+  add_ftext(dyer.x,dyer.y-10,"MERCY",0xC0C0C0);
+  return 1;
+}
+static void dyer_update(float dt){
+  if(!dyer.alive) return;
+  dyer.t+=dt;
+  float u=dyer.t/dyer.life, weak=1-u*u; /* fades out as it bleeds */
+  float ox=dyer.x, oy=dyer.y;
+  if(dyer.mode==0){ /* crawl: a pull every ~0.6 s, aiming away from the player, turning off walls */
+    float pull=sinf(dyer.t*10.5f*(0.7f+0.3f*weak)); float sp=pull>0?pull*24*weak:0;
+    float want=atan2f(dyer.y-P.y,dyer.x-P.x); if(dist(dyer.x,dyer.y,P.x,P.y)<140) dyer.ang=approach_ang(dyer.ang,want,0.5f*dt);
+    float nx=dyer.x+cosf(dyer.ang)*sp*dt, ny=dyer.y+sinf(dyer.ang)*sp*dt;
+    if(circle_blocked(nx,ny,4,0)||tile_at(nx,ny)==T_LAVA) dyer.ang+=dyer.dir*2.5f*dt; else { dyer.x=nx; dyer.y=ny; }
+  } else { /* roll: thrash from side to side, drifting a little */
+    float w=sinf(dyer.t*(4.5f+2*weak)); float spin=w*7*weak;
+    dyer.ang+=spin*dt; float px=-sinf(dyer.ang), py=cosf(dyer.ang); float nx=dyer.x+px*spin*4.0f*dt, ny=dyer.y+py*spin*4.0f*dt;
+    if(!circle_blocked(nx,ny,4,0) && tile_at(nx,ny)!=T_LAVA){ dyer.x=nx; dyer.y=ny; } }
+  /* blood trail and drips */
+  dyer.trail+=dist(ox,oy,dyer.x,dyer.y)+dt*2;
+  if(dyer.trail>3){ dyer.trail=0; decal_blood(dyer.x+frange(-2,2),dyer.y+frange(-2,2),2.2f+frnd()*1.5f,dyer.bt,4); }
+  if(irnd(14)==0) spawn_blood(dyer.x,dyer.y,frange(-1,1),frange(-1,1),2,dyer.bt,40);
+  if(dyer.burn){ if(irnd(3)==0) spawn_fire(dyer.x+frange(-4,4),dyer.y+frange(-4,4),1,4); if(dyer.t>2.5f) dyer.burn=0; }
+  /* cries: humans scream and gurgle, beasts growl; weaker and further apart as it fades */
+  dyer.voice-=dt; if(dyer.voice<=0){ dyer.voice=frange(1.0f,2.2f)/(0.5f+0.5f*weak);
+    int human=(dyer.type>=0&&dyer.type<NE)&&!ed[dyer.type].super_&&dyer.look!=LK_DOG;
+    float v=0.25f+0.3f*weak;
+    if(human){ snd_dist(irnd(3)==0?S_SCREAM2:S_SCREAM,dyer.x,dyer.y,v,frange(0.72f,0.9f)); }
+    else if(dyer.look==LK_DOG) snd_dist(S_BARK,dyer.x,dyer.y,v,frange(0.6f,0.75f));
+    else snd_dist(irnd(2)?S_GROWL:S_SCREECH,dyer.x,dyer.y,v,frange(0.6f,0.8f)); }
+  if(dyer.t>=dyer.life) dyer_die(0);
 }
 
 /* enemy weapons */
@@ -577,6 +639,7 @@ static void player_kick(void){
       add_ftext(e->x,e->y-14,"BACKSTAB! +150",0xC0FF60); g.score+=150; snd(S_GIB,0.8f,0,1.2f); hurt_enemy(e,e->hp+9999,dx,dy,0,DK_MELEE); hitany=1; continue; }
     hurt_enemy(e,dmg,dx,dy,0,DK_MELEE); hitany=1;
     if(e->alive){ float l=sqrtf(dx*dx+dy*dy)+0.01f; float pw=e->boss?60:(460*6/fmaxf(6,e->r)); e->vx=dx/l*pw; e->vy=dy/l*pw; e->stun=fmaxf(e->stun,e->boss?0.1f:0.9f); if(!e->boss) e->kickt=0.45f; e->state=0; e->z=0; } }
+  if(dyer.alive && dist(dyer.x,dyer.y,P.x+cosf(P.ang)*10,P.y+sinf(P.ang)*10)<14){ dyer_hit(dyer.x,dyer.y,0,cosf(P.ang),sinf(P.ang),DK_MELEE,dmg); snd(S_KICK,0.9f,0,0.8f); hitany=1; }
   for(int i=0;i<MAXPR;i++){ Proj*p=&prj[i]; if(!p->alive||p->owner!=1) continue; float dx=p->x-P.x, dy=p->y-P.y, d=sqrtf(dx*dx+dy*dy); if(d>30) continue;
     if(fabsf(wrapang(atan2f(dy,dx)-P.ang))>1.2f) continue;
     /* perfect parry: the shot was nearly touching you - it goes exactly where you aim, hits much harder and refunds kick + dash */

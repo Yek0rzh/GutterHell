@@ -111,7 +111,7 @@ static void save_unlocks(void){ char p[600]; data_path("unlocks",p,sizeof p); FI
 static void load_unlocks(void){ char p[600]; data_path("unlocks",p,sizeof p); FILE*f=fopen(p,"r"); if(f){ if(fscanf(f,"%d",&unlock4)!=1) unlock4=0; fclose(f); } }
 static void load_hiscore(void){ char p[600]; data_path("hiscore",p,sizeof p); FILE*f=fopen(p,"r"); if(f){ if(fscanf(f,"%ld",&g.hiscore)!=1) g.hiscore=0; fclose(f); } load_unlocks(); }
 static void clear_world(void){
-  memset(ents,0,sizeof ents); memset(prj,0,sizeof prj); memset(pts,0,sizeof pts); memset(pks,0,sizeof pks); memset(hzs,0,sizeof hzs); memset(fts,0,sizeof fts); memset(beams,0,sizeof beams); memset(sbl,0,sizeof sbl);
+  memset(ents,0,sizeof ents); memset(prj,0,sizeof prj); memset(pts,0,sizeof pts); memset(pks,0,sizeof pks); memset(hzs,0,sizeof hzs); memset(fts,0,sizeof fts); memset(beams,0,sizeof beams); memset(sbl,0,sizeof sbl); memset(&dyer,0,sizeof dyer);
 }
 /* checkpoints: a snapshot of the run is taken every 4 levels (levels 1, 5, 9, 13, ...) */
 #define CHECKPOINT_EVERY 4
@@ -243,7 +243,7 @@ static void play_update(float dt){
     g.boss_spawned=1; float bx=(g.ax0+g.ax1)/2, by=(g.ay0+g.ay1)/2; if(dist(bx,by,P.x,P.y)<90){ bx=P.x<bx?g.ax1-50:g.ax0+50; }
     g.boss_idx=spawn_boss(g.boss_id,bx,by); snprintf(g.bossname,sizeof g.bossname,"%s",boss_names[g.boss_id]); snprintf(g.bosssub,sizeof g.bosssub,"%s",boss_subs[g.boss_id]);
     g.bosscard=3.0f; snd(S_ROAR,1,0,1); g.shake+=12; music_set(MUS_BOSS,g.act*9+g.level); spawn_ring(bx,by,120,0xFF2010,0.6f); spawn_smoke(bx,by,30,0x200808); }
-  proj_update(wdt); part_update(wdt); hazards_update(wdt); props_update(wdt);
+  proj_update(wdt); part_update(wdt); hazards_update(wdt); props_update(wdt); dyer_update(wdt);
   for(int i=0;i<MAXPK;i++) if(pks[i].alive) pks[i].t+=dt;
   for(int i=0;i<MAXFT;i++) if(fts[i].alive){ fts[i].t-=dt; fts[i].y-=18*dt; if(fts[i].t<=0) fts[i].alive=0; }
   for(int i=0;i<48;i++) if(sbl[i].a>0){ sbl[i].a-=dt*0.25f; sbl[i].y+=dt*3; }
